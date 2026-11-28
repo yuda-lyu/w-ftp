@@ -28,14 +28,15 @@ import ftpSyncToRemote from './ftpSyncToRemote.mjs'
 import downloadViaTemp from './downloadViaTemp.mjs'
 import uploadViaTemp from './uploadViaTemp.mjs'
 import connKeeper from './connKeeper.mjs'
+import chkRemoteArg from './chkRemoteArg.mjs'
 
 
 function CoreFTP(opt = {}) {
 
-    //hostname
+    //hostname, 以下設定無效時之訊息為固定詞彙, 不回顯傳入值
     let hostname = get(opt, 'hostname')
     if (!isestr(hostname)) {
-        throw new Error(`hostname[${hostname}] is not an effective string`)
+        throw new Error(`invalid opt.hostname: must be a non-empty string`)
     }
 
     //port
@@ -49,13 +50,13 @@ function CoreFTP(opt = {}) {
     //username
     let username = get(opt, 'username')
     if (!isestr(username)) {
-        throw new Error(`username[${username}] is not an effective string`)
+        throw new Error(`invalid opt.username: must be a non-empty string`)
     }
 
     //password
     let password = get(opt, 'password')
     if (!isestr(password)) {
-        throw new Error(`password[${password}] is not an effective string`)
+        throw new Error(`invalid opt.password: must be a non-empty string`)
     }
 
     //timeLimit
@@ -117,12 +118,22 @@ function CoreFTP(opt = {}) {
     }
 
 
-    //guardExecute, 停用jsftp之隱式重連: jsftp.execute於控制socket不可寫時自行另建連線並重新登入而不重放cwd, 相對路徑即指向登入目錄;
-    //  改為該指令以錯誤結束, 重新連線一律由本套件進行並重放cwd
+    //guardExecute, jsftp之所有指令(含登入之USER、PASS與list、retr、stor)皆經execute送出, 於此守門:
+    //  ①指令含控制字元者不送出(各公開操作入口已檢查, 此處擋住任何漏檢之路徑);
+    //  ②停用jsftp之隱式重連: jsftp.execute於控制socket不可寫時自行另建連線並重新登入而不重放cwd, 相對路徑即指向登入目錄;
+    //    改為該指令以錯誤結束, 重新連線一律由本套件進行並重放cwd
     function guardExecute(link) {
         let client = link.client
         let execute = client.execute
         client.execute = function(action, callback) {
+            if (chkRemoteArg.hasCtl(String(action))) {
+                if (isfun(callback)) {
+                    setImmediate(() => {
+                        callback(chkRemoteArg.msgWire)
+                    })
+                }
+                return
+            }
             if (link.dead || !this.socket || !this.socket.writable) {
                 link.markDead('CLOSED')
                 if (isfun(callback)) {
@@ -244,6 +255,15 @@ function CoreFTP(opt = {}) {
 
 
     async function ftpConn(optCall = {}) {
+        //帳號與密碼由jsftp以USER、PASS送上控制連線(重新連線亦同), 連線前檢查; 拒絕時比照其他conn失敗(實例視為未連線, quit照常完成)
+        try {
+            chkRemoteArg.ftp(username, 'ftpConn', 'opt.username')
+            chkRemoteArg.ftp(password, 'ftpConn', 'opt.password')
+        }
+        catch (msg) {
+            keeper.refuse()
+            throw msg
+        }
         cwds = []
         return keeper.connect(downloadViaTemp.traceOf(optCall))
     }
@@ -271,6 +291,9 @@ function CoreFTP(opt = {}) {
 
 
     async function ftpLs(fdRemote = '.', optCall = {}) {
+
+        //check
+        fdRemote = chkRemoteArg.ftpPath(fdRemote, 'ftpLs', 'fdRemote')
 
         //acquire
         let trace = downloadViaTemp.traceOf(optCall)
@@ -378,6 +401,9 @@ function CoreFTP(opt = {}) {
     async function ftpMkdir(fpRemote, optCall = {}) {
         //輸入為檔案路徑, 會解析出父資料夾並進行逐層創建
 
+        //check, 整個輸入(含不送出之檔名段)皆檢查; 非字串者sepTreeFolders不處理, 不改傳入值
+        chkRemoteArg.ftpPathDirs(fpRemote, 'ftpMkdir', 'fpRemote')
+
         //sepTreeFolders
         let sstf = sepTreeFolders(fpRemote)
         // console.log('sstf', sstf)
@@ -403,6 +429,7 @@ function CoreFTP(opt = {}) {
 
 
     async function ftpCwd(fpRemote, optCall = {}) {
+        fpRemote = chkRemoteArg.ftpPath(fpRemote, 'ftpCwd', 'fpRemote')
         let trace = downloadViaTemp.traceOf(optCall)
         let link = await keeper.acquire('ftpCwd', trace)
         let r = await rawOn(link, 'cwd', fpRemote, { op: 'ftpCwd', stage: 'cwd', trace })
@@ -529,6 +556,7 @@ function CoreFTP(opt = {}) {
 
 
     async function ftpStateTar(fpRemote, optCall = {}) {
+        fpRemote = chkRemoteArg.ftpPath(fpRemote, 'ftpStat', 'fpRemote')
         let trace = downloadViaTemp.traceOf(optCall)
         let link = await keeper.acquire('ftpStat', trace)
         return statOn(link, fpRemote, { op: 'ftpStat', limit: timeLimit, trace })
@@ -629,13 +657,16 @@ function CoreFTP(opt = {}) {
 
         //fpRemote
         if (!isestr(fpRemote)) {
-            pm.reject(`fpRemote[${fpRemote}] is not an effective string`)
+            pm.reject(`ftpDownload: invalid fpRemote: must be a non-empty string`)
             return pm
         }
 
+        //check, 先於建立本機資料夾與任何連線操作
+        chkRemoteArg.ftpPath(fpRemote, 'ftpDownload', 'fpRemote')
+
         //fpLocal
         if (!isestr(fpLocal)) {
-            pm.reject(`fpLocal[${fpLocal}] is not an effective string`)
+            pm.reject(`ftpDownload: invalid fpLocal: must be a non-empty string`)
             return pm
         }
 
@@ -690,13 +721,13 @@ function CoreFTP(opt = {}) {
 
         //check
         if (!b) {
-            pm.reject(`fpRemote[${fpRemote}] is not a file`)
+            pm.reject(`ftpDownload: fpRemote is not a file`)
             return pm
         }
 
         //check
         if (!iseobj(file) || haskey(file, 'err')) {
-            pm.reject(`fpRemote[${fpRemote}] does not have information`)
+            pm.reject(`ftpDownload: fpRemote does not have information`)
             return pm
         }
 
@@ -705,7 +736,7 @@ function CoreFTP(opt = {}) {
 
         //check, 取不到遠端大小(如SIZE指令失敗, statOn此時回size為0)即無從核對是否下載完整, 預設拒絕
         if (!isnum(fileSize) || haskey(get(file, 'rsize'), 'err')) {
-            pm.reject(`can not get the size of file[${fpRemote}]`)
+            pm.reject(`ftpDownload: can not get the size of file fpRemote`)
             return pm
         }
         fileSize = cint(fileSize)
@@ -1209,17 +1240,20 @@ function CoreFTP(opt = {}) {
 
         //fpRemote
         if (!isestr(fpRemote)) {
-            return Promise.reject(`fpRemote[${fpRemote}] is not an effective string`)
+            return Promise.reject(`ftpUpload: invalid fpRemote: must be a non-empty string`)
         }
+
+        //check, 先於任何連線操作; 遠端暫存名由fpRemote組成, 上傳前逐層建立其資料夾
+        chkRemoteArg.ftpPathDirs(fpRemote, 'ftpUpload', 'fpRemote')
 
         //fpLocal
         if (!isestr(fpLocal)) {
-            return Promise.reject(`fpLocal[${fpLocal}] is not an effective string`)
+            return Promise.reject(`ftpUpload: invalid fpLocal: must be a non-empty string`)
         }
 
         //check
         if (!fsIsFile(fpLocal)) {
-            return Promise.reject(`fpLocal[${fpLocal}] is not a file`)
+            return Promise.reject(`ftpUpload: fpLocal is not a file`)
         }
 
         //statSync
@@ -1230,7 +1264,7 @@ function CoreFTP(opt = {}) {
 
         //check
         if (!isnum(fileSize)) {
-            return Promise.reject(`can not get the size of file[${fpLocal}]`)
+            return Promise.reject(`ftpUpload: can not get the size of file fpLocal`)
         }
         fileSize = cint(fileSize)
         // console.log('fileSize', fileSize)
@@ -1259,10 +1293,14 @@ function CoreFTP(opt = {}) {
         download: ftpDownload,
         upload: ftpUpload,
         syncToLocal: async (fdRemote, fdLocal, cbProcess, opt = {}) => {
+            fdRemote = chkRemoteArg.ftpPath(fdRemote, 'ftpSyncToLocal', 'fdRemote') //先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
             return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...opt, ftpLs, ftpDownload })
         },
         syncToRemote: async (fdLocal, fdRemote, cbProcess, opt = {}) => {
-            return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...opt, ftpLs, ftpUpload })
+            fdRemote = chkRemoteArg.ftpPathDirs(fdRemote, 'ftpSyncToRemote', 'fdRemote')
+            //checkRpathLocal, 由本機檔名組出之遠端路徑於列舉遠端前一併檢查
+            let checkRpathLocal = (rpath) => chkRemoteArg.ftpRpathLocal(rpath, 'ftpSyncToRemote')
+            return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...opt, ftpLs, ftpUpload, checkRpathLocal })
         },
         stat: ftpStateTar,
         mkdir: ftpMkdir,

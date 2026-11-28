@@ -1,0 +1,179 @@
+import path from 'path'
+import assert from 'assert'
+import w from 'wsemi'
+import chkServerName from '../src/chkServerName.mjs'
+import ftpTreeFilesInLocalAndRemote from '../src/ftpTreeFilesInLocalAndRemote.mjs'
+
+
+//伺服器回報之名稱(列舉結果)組成路徑前之檢查(規則R-SN-01～R-SN-03): 單一名稱、本機(Windows)能否原樣儲存、落點在fdLocal內、僅大小寫不同之衝突
+describe('unit-server-name', function() {
+
+    //keep, 兩平台皆須接受之名稱(含點起首、中段點與空白、非ASCII、U+0085等)
+    let keep = ['a.txt', '..a', 'a..b', '.env', '.a', 'a b.txt', ' a', 'name.with.dots', '中文.txt', 'x\u0085', 'a\u00A0', 'a\u3000', 'nulx', 'xnul', 'com10', 'lpt', 'console.log', 'auxiliary', 'COM', '~$a.docx', 'LONGFI~1.TXT', '-', '$']
+
+    //posixKeep, 只於非Windows接受之名稱(該平台為合法檔名)
+    let posixKeep = ['..\\x', 'a\\..\\..\\x', '\\abs', 'C:\\x', 'C:x', 'q:s', 'a.txt:s1', 'a.txt::$DATA', '\\\\host\\share\\x', '\\\\?\\C:\\x', '.a.', 'a.', 'a ', '... ', '.. ', '...', 'NUL', 'nul.txt', 'COM1', 'con .txt', 'CONIN$', 'aux.c']
+
+    //bad, 任何平台皆拒絕(非單一名稱)
+    let bad = ['', '.', '..', '../x', '/abs', 'a/b', 'a/../../x', '//host/share/x', 'x\u0000y', '/', 'a/']
+
+    describe('isEntry(單一名稱, 各平台)', function() {
+
+        it('非字串、空字串、「.」「..」、含「/」或NUL者為否', function() {
+            for (let v of [...bad, undefined, null, 1, ['a'], { toString: () => 'a' }]) {
+                assert.ok(chkServerName.isEntry(v) === false, `must reject: ${JSON.stringify(String(v))}`)
+            }
+        })
+
+        it('一般名稱與只在Windows不可用之名稱為是', function() {
+            for (let v of [...keep, ...posixKeep]) {
+                assert.ok(chkServerName.isEntry(v) === true, `must accept: ${JSON.stringify(v)}`)
+            }
+        })
+
+    })
+
+    describe('isSavable(本機能否原樣儲存為單一項目)', function() {
+
+        it('win32: 非單一名稱、反斜線、冒號、尾端點或空白、保留裝置名(含加副檔名、大小寫、上標數字)皆為否', function() {
+            let reserved = ['CON', 'con', 'PRN', 'AUX', 'aux', 'NUL', 'Nul', 'nul.txt', 'NUL.tar.gz', 'con .txt', 'CONIN$', 'conout$.log', 'COM0', 'COM1', 'com9.dat', 'LPT0', 'lpt1', 'LPT9.log', 'COM\u00B9', 'com\u00B2', 'LPT\u00B3.x']
+            let win = [...bad, ...posixKeep, ...reserved, 'a . ', 'a  ', 'a..', 'b. ', ' ..', ' . ']
+            for (let v of win) {
+                assert.ok(chkServerName.isSavable(v, 'win32') === false, `must reject: ${JSON.stringify(v)}`)
+            }
+        })
+
+        it('win32: 一般名稱為是', function() {
+            for (let v of keep) {
+                assert.ok(chkServerName.isSavable(v, 'win32') === true, `must accept: ${JSON.stringify(v)}`)
+            }
+        })
+
+        it('非win32: 只拒非單一名稱, Windows之限制不套用', function() {
+            for (let p of ['linux', 'darwin']) {
+                for (let v of [...keep, ...posixKeep]) {
+                    assert.ok(chkServerName.isSavable(v, p) === true, `${p} must accept: ${JSON.stringify(v)}`)
+                }
+                for (let v of bad) {
+                    assert.ok(chkServerName.isSavable(v, p) === false, `${p} must reject: ${JSON.stringify(v)}`)
+                }
+            }
+        })
+
+        it('未給platform時依目前行程之平台', function() {
+            assert.strict.deepEqual(chkServerName.isSavable('a:b'), process.platform !== 'win32')
+        })
+
+    })
+
+    describe('isInside(解析後落在資料夾之內)', function() {
+
+        //win32與posix之路徑模組分別驗證; 比對須以解析後之相對路徑, 不得以字串前綴
+        let cases = [
+            ['win32', 'C:\\r\\out', [
+                ['C:\\r\\out\\a', true],
+                ['C:\\r\\out\\a\\b', true],
+                ['C:\\r\\out\\..a', true],
+                ['C:\\r\\OUT\\a', true], //Windows路徑不分大小寫
+                ['c:\\r\\out\\a', true],
+                ['C:\\r\\out', false], //資料夾本身
+                ['C:\\r\\out\\', false],
+                ['C:\\r', false],
+                ['C:\\r\\out-evil\\a', false], //前綴字串相同之兄弟資料夾
+                ['C:\\r\\outx', false],
+                ['C:\\r\\out\\..\\x', false], //未正規化: 字串以資料夾起首而實際在外
+                ['C:\\r\\out\\a\\..\\..\\x', false],
+                ['C:\\x', false],
+                ['D:\\r\\out\\a', false],
+                ['\\\\host\\share\\x', false],
+            ]],
+            ['posix', '/r/out', [
+                ['/r/out/a', true],
+                ['/r/out/a/b', true],
+                ['/r/out/..a', true],
+                ['/r/out', false],
+                ['/r', false],
+                ['/r/out-evil/a', false],
+                ['/r/outx', false],
+                ['/r/out/../x', false],
+                ['/r/out/a/../../x', false],
+                ['/x', false],
+                ['/r/OUT/a', false], //posix路徑分大小寫
+            ]],
+        ]
+
+        for (let [name, fd, list] of cases) {
+            it(`${name}路徑規則`, function() {
+                let got = list.map(([fp]) => [fp, chkServerName.isInside(fd, fp, path[name])])
+                assert.strict.deepEqual(got, list)
+            })
+        }
+
+        it('未給路徑模組時用本機之path', function() {
+            let fd = path.resolve('./x/out')
+            assert.strict.deepEqual([chkServerName.isInside(fd, path.join(fd, 'a')), chkServerName.isInside(fd, path.resolve(fd, '../a'))], [true, false])
+        })
+
+    })
+
+    //落點核對之接線: 名稱檢查擋不到、只有解析結果核對抓得到之情形(遠端資料夾值於組合rpath與由rpath剝除時字串不同, 組出之路徑落在fdLocal之外)
+    describe('落點核對之接線', function() {
+
+        let fdBase = './test/_tmp/unit-server-name'
+
+        before(function() {
+            w.fsCleanFolder(`${fdBase}/out`)
+        })
+
+        after(function() {
+            w.fsDeleteFolder(fdBase)
+        })
+
+        for (let [label, dir] of [['上層', '../..'], ['前綴相同之兄弟資料夾', '../../out-evil']]) {
+
+            it(`名稱皆合格而本機路徑落在fdLocal之外(${label}): 以固定訊息reject`, async function() {
+                let k = 0
+                let fdRemote = { toString: () => (k++ === 0 ? dir : '') }
+                let r = await ftpTreeFilesInLocalAndRemote(fdRemote, `${fdBase}/out`, { ftpLs: async () => [{ name: 'f', isFolder: false }] })
+                    .then(() => 'resolve', (err) => err)
+                assert.strict.deepEqual(r, 'ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal')
+            })
+
+        }
+
+    })
+
+    describe('hasCaseClash(不分大小寫之平台上, 不同之遠端路徑落在同一本機路徑)', function() {
+
+        let v = (rpath, lpath) => ({ rpath, lpath })
+
+        it('win32: 僅大小寫不同之兩本機路徑(含資料夾名不同)為是', function() {
+            assert.ok(chkServerName.hasCaseClash([v('./a.txt', 'C:\\o\\a.txt'), v('./A.TXT', 'C:\\o\\A.TXT')], 'win32'))
+            assert.ok(chkServerName.hasCaseClash([v('./Sub/a', 'C:\\o\\Sub\\a'), v('./sub/A', 'C:\\o\\sub\\A')], 'win32'))
+            assert.ok(chkServerName.hasCaseClash([v('./x', 'C:\\o\\x'), v('./é', 'C:\\o\\é'), v('./É', 'C:\\o\\É')], 'win32'))
+            //NTFS實測視為同一檔之希臘字母(其完整大寫為兩字元, 以大寫比對會漏判)
+            assert.ok(chkServerName.hasCaseClash([v('./a', 'C:\\o\\\u{1FB3}'), v('./b', 'C:\\o\\\u{1FBC}')], 'win32'))
+        })
+
+        it('win32: NTFS實測視為不同檔之字母(無點i與i、長s與s、微號與希臘mu、詞尾sigma)為否', function() {
+            for (let [a, b] of [['\u{131}', 'i'], ['\u{17F}', 's'], ['\u{B5}', '\u{3BC}'], ['\u{3C2}', '\u{3C3}']]) {
+                assert.ok(!chkServerName.hasCaseClash([v('./a', `C:\\o\\k${a}`), v('./b', `C:\\o\\k${b}`)], 'win32'), `${a.codePointAt(0)}與${b.codePointAt(0)}`)
+            }
+        })
+
+        it('win32: 路徑不同、或遠端路徑完全相同之重複列舉為否', function() {
+            assert.ok(!chkServerName.hasCaseClash([], 'win32'))
+            assert.ok(!chkServerName.hasCaseClash([v('./a', 'C:\\o\\a'), v('./b', 'C:\\o\\b'), v('./x/a', 'C:\\o\\x\\a'), v('./y/A', 'C:\\o\\y\\A')], 'win32'))
+            assert.ok(!chkServerName.hasCaseClash([v('./d', 'C:\\o\\d'), v('./d', 'C:\\o\\d')], 'win32'))
+            assert.ok(!chkServerName.hasCaseClash([v('./ß', 'C:\\o\\ß'), v('./ss', 'C:\\o\\ss')], 'win32'), 'ß與ss於NTFS為不同名稱')
+        })
+
+        it('非win32: 一律為否', function() {
+            for (let p of ['linux', 'darwin']) {
+                assert.ok(!chkServerName.hasCaseClash([v('./a', '/o/a'), v('./A', '/o/A')], p))
+            }
+        })
+
+    })
+
+})

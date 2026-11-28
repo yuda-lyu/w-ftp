@@ -247,7 +247,7 @@ describe('api-ftp-download-temp', function() {
         let srv = await newSrv()
         let ftp = await newFtp(srv, { fdDownloadTemp: fdTemp })
         let r = await settleWithin(ftp.download('./nonexist.bin', `${fd}/big.bin`), 15000)
-        assert.strict.deepEqual(r.err, 'fpRemote[./nonexist.bin] is not a file')
+        assert.strict.deepEqual(r.err, 'ftpDownload: fpRemote is not a file')
         assertFile(`${fd}/big.bin`, OLD, '目標須為舊檔')
         assert.strict.deepEqual(listDir(fdTemp), [])
     })
@@ -335,7 +335,7 @@ describe('api-ftp-download-temp', function() {
         let rec = recorder()
         let ftp = await newFtp(srv, { fdDownloadTemp: fdTemp })
         let r = await settleWithin(ftp.download('./big.bin', `${fd}/big.bin`, null, { onTrace: rec.onTrace }), 15000)
-        assert.strict.deepEqual(r.err, 'can not get the size of file[./big.bin]')
+        assert.strict.deepEqual(r.err, 'ftpDownload: can not get the size of file fpRemote')
         assert.strict.deepEqual(nRetr, 0) //未進入傳輸
         assert.strict.deepEqual(rec.evs, [])
         assertFile(`${fd}/big.bin`, OLD, '目標須為舊檔')

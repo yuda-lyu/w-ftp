@@ -61,7 +61,8 @@ let versionWithPosixRename = (() => {
  * @param {String} [opt.home='/'] 輸入登入後之目前資料夾(伺服器端絕對路徑)字串, 相對路徑與REALPATH('.')以此解析，預設'/'
  * @param {Boolean} [opt.posixRename=true] 輸入是否宣告並支援posix-rename@openssh.com擴充布林值，預設true
  * @param {Function} [opt.hooks.OPENDIR] 輸入OPENDIR攔截函數，收到{ client, path, respond }；不呼叫respond()模擬停滯
- * @param {Function} [opt.hooks.READDIR] 輸入READDIR攔截函數，收到{ client, respond }；不呼叫respond()模擬停滯
+ * @param {Function} [opt.hooks.READDIR] 輸入READDIR攔截函數，收到{ client, respond, reply, path }(path為所列資料夾之客戶端路徑)；不呼叫respond()模擬停滯，reply(list)改以指定之項目陣列回應列表(項目為檔名字串或{ name, dir, size })
+ * @param {Function} [opt.hooks.RESOLVE] 輸入客戶端路徑解析函數，收到客戶端路徑字串，回傳字串即以該實體路徑取代原版解析(供模擬回報任意名稱之伺服器仍能供應其內容)，回傳非字串照原版
  * @param {Function} [opt.hooks.REALPATH] 輸入REALPATH攔截函數，收到{ client, path, respond }；不呼叫respond()模擬停滯
  * @param {Function} [opt.hooks.MKDIR] 輸入MKDIR攔截函數，收到{ client, path, respond }；不呼叫respond()模擬停滯
  * @param {Object} [opt.hooks={}] 輸入測試用之攔截函數物件，未給之鍵行為同原版，預設{}
@@ -73,7 +74,7 @@ let versionWithPosixRename = (() => {
  * @param {Function} [opt.hooks.RENAME] 輸入RENAME與posix-rename攔截函數，收到{ client, from, to, posix, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
  * @param {Function} [opt.hooks.REMOVE] 輸入REMOVE攔截函數，收到{ client, path, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
  * @param {Function} [opt.hooks.AUTH] 輸入認證攔截函數，收到{ method, n }(n為第幾條連線，自1起)；回傳false即拒絕認證(模擬重新連線被拒)，回傳Promise則待其resolve後照原版處理(模擬認證停滯)
- * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、操作紀錄陣列ops、目前連線數函數nClient、累計連線數函數nAccept、
+ * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、操作紀錄陣列ops、全部請求紀錄陣列reqs、目前連線數函數nClient、累計連線數函數nAccept、
  *  伺服器主動斷線函數dropClients(待各客戶端連線關閉後resolve)、等待連線數降至n之函數waitClients(n)與關閉伺服器函數close
  */
 let fakeSftpServer = async(opt = {}) => {
@@ -125,6 +126,12 @@ let fakeSftpServer = async(opt = {}) => {
 
     //toReal, 將客戶端路徑(相對路徑以home解析)轉為根目錄內實體路徑, 並限制不可逃逸至根目錄外
     let toReal = (p) => {
+        if (typeof hooks.RESOLVE === 'function') {
+            let r = hooks.RESOLVE(p)
+            if (typeof r === 'string') {
+                return r
+            }
+        }
         return path.resolve(fdRoot, '.' + path.posix.resolve(home, p))
     }
 
@@ -140,8 +147,20 @@ let fakeSftpServer = async(opt = {}) => {
         }
     }
 
+    //reqs, 依序記錄收到之所有請求{ name, strs }(strs為請求中之字串參數), 供斷言「未收到任何請求」
+    let reqs = []
+
     //bindSftp
     let bindSftp = (sftp, client) => {
+
+        //emit, 記錄每個請求
+        let emit = sftp.emit
+        sftp.emit = function(name, ...args) {
+            if (/^[A-Z]+$/.test(name)) { //請求事件名為大寫(OPEN、STAT等)
+                reqs.push({ name, strs: args.filter((v) => typeof v === 'string') })
+            }
+            return emit.call(this, name, ...args)
+        }
 
         //handles, 記錄已開啟之資料夾與檔案
         let handles = {}
@@ -352,7 +371,7 @@ let fakeSftpServer = async(opt = {}) => {
                 }
                 let key = `d${nHandle}`
                 nHandle += 1
-                handles[key] = { type: 'dir', rp, hasRead: false }
+                handles[key] = { type: 'dir', rp, path: p, hasRead: false }
                 sftp.handle(id, Buffer.from(key))
             }
             if (typeof hooks.OPENDIR === 'function') {
@@ -383,8 +402,24 @@ let fakeSftpServer = async(opt = {}) => {
                 })
                 sftp.name(id, names)
             }
+            //reply, 以指定名稱回應列表(供模擬伺服器回報任意名稱)
+            let reply = (list) => {
+                let hd = handles[h.toString()]
+                if (!hd || hd.hasRead) {
+                    return sftp.status(id, STATUS_CODE.EOF)
+                }
+                hd.hasRead = true
+                //項目為字串(檔案, 大小1)或{ name, dir, size }
+                sftp.name(id, list.map((v) => {
+                    let o = typeof v === 'string' ? { name: v } : v
+                    let mark = o.dir ? 'd' : '-'
+                    let size = typeof o.size === 'number' ? o.size : 1
+                    return { filename: o.name, longname: `${mark}rw-r--r-- 1 user user ${size} Jan 1 00:00 ${o.name}`, attrs: { mode: o.dir ? 16877 : 33188, size, uid: 0, gid: 0, atime: 0, mtime: 0 } }
+                }))
+            }
             if (typeof hooks.READDIR === 'function') {
-                hooks.READDIR({ client, respond })
+                let hd = handles[h.toString()]
+                hooks.READDIR({ client, respond, reply, path: hd ? hd.path : '' })
                 return
             }
             respond()
@@ -546,6 +581,7 @@ let fakeSftpServer = async(opt = {}) => {
     return {
         port: srv.address().port,
         ops,
+        reqs,
         nClient: () => clients.size,
         nAccept: () => nAccept,
         dropClients,

@@ -4,6 +4,7 @@ import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
 import filter from 'lodash-es/filter.js'
 import join from 'lodash-es/join.js'
+import each from 'lodash-es/each.js'
 import isfun from 'wsemi/src/isfun.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
@@ -12,13 +13,18 @@ import strdelleft from 'wsemi/src/strdelleft.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import ftpTreeFolder from './ftpTreeFolder.mjs'
+import chkServerName from './chkServerName.mjs'
 
 
 async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
 
+    //toRemote, 上傳方向(syncToRemote)時, 伺服器回報之名稱只用於比對與遞迴列舉而不組成本機路徑; 未指明者一律依下載方向之較嚴檢查
+    let toRemote = get(opt, 'toRemote') === true
+    let op = toRemote ? 'ftpSyncToRemote' : 'ftpSyncToLocal'
+
     //check fdLocal
     if (!fsIsFolder(fdLocal)) {
-        return Promise.reject(`fdLocal[${fdLocal}] is not a folder`)
+        return Promise.reject(`${op}: fdLocal is not a folder`)
     }
 
     //ftpLs
@@ -71,6 +77,14 @@ async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
     })
     // console.log('fsLocal', fsLocal)
 
+    //checkRpathLocal, 選用: 由本機檔名組出之遠端路徑(syncToRemote將送出者)於任何遠端指令(含列舉)前交此函數檢查, 其拋錯即整個reject
+    let checkRpathLocal = get(opt, 'checkRpathLocal')
+    if (isfun(checkRpathLocal)) {
+        each(fsLocal, (v) => {
+            checkRpathLocal(v.rpath)
+        })
+    }
+
     //cvlp
     let cvlp = (rp) => {
         // console.log('fdRemote', fdRemote)
@@ -87,18 +101,35 @@ async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
         }
         let r = path.resolve(fdLocal, rp)
         // console.log('r', r)
+        //落點須在fdLocal之內(名稱檢查之外再核對解析結果)
+        if (!chkServerName.isInside(fdLocal, r)) {
+            throw chkServerName.msgLocal(op)
+        }
         return r
     }
 
-    //fsRemote
-    let fsRemote = await ftpTreeFolder(fdRemote, ftpLs, { levelLimit })
+    //checkName, 伺服器回報之名稱於組成任何路徑前檢查, 不合即整次reject: 下載方向須能原樣存於本機, 上傳方向須為單一名稱
+    let checkName = (name) => {
+        if (!(toRemote ? chkServerName.isEntry(name) : chkServerName.isSavable(name))) {
+            throw toRemote ? chkServerName.msgEntry(op) : chkServerName.msgLocal(op)
+        }
+    }
+
+    //fsRemote, 列舉全部層完成(任一名稱不合即reject)後呼叫端才寫入任何檔
+    let fsRemote = await ftpTreeFolder(fdRemote, ftpLs, { levelLimit, checkName })
     fsRemote = filter(fsRemote, (v) => {
         return !v.isFolder
     })
-    fsRemote = map(fsRemote, (v) => {
-        v.lpath = cvlp(v.rpath)
-        return v
-    })
+    if (!toRemote) {
+        fsRemote = map(fsRemote, (v) => {
+            v.lpath = cvlp(v.rpath)
+            return v
+        })
+        //本機不分大小寫時, 兩個遠端檔案落在同一本機路徑會彼此覆蓋
+        if (chkServerName.hasCaseClash(fsRemote)) {
+            throw chkServerName.msgCase(op)
+        }
+    }
     // console.log('fsRemote', fsRemote)
 
     return {

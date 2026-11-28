@@ -44,8 +44,8 @@ async function ftpSyncToRemote(fdLocal, fdRemote, cbProcess, opt = {}) {
         onTrace: get(opt, 'onTrace'),
     }
 
-    //ftpTreeFilesInLocalAndRemote
-    let r = await ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, { ftpLs: (fd) => ftpLs(fd, optLs), levelLimit })
+    //ftpTreeFilesInLocalAndRemote, checkRpathLocal(由協定端提供)檢查本機檔名組出之遠端路徑; toRemote: 伺服器回報之名稱不組成本機路徑
+    let r = await ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, { ftpLs: (fd) => ftpLs(fd, optLs), levelLimit, checkRpathLocal: get(opt, 'checkRpathLocal'), toRemote: true })
     let fsRemote = r.fsRemote
     let fsLocal = r.fsLocal
     // console.log('fsRemote', fsRemote)

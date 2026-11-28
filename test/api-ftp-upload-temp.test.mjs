@@ -739,7 +739,7 @@ describe('api-ftp-upload-temp', function() {
         let c = prepareCase(fdBase, 'badpath')
         let { srv, ftp } = await connect(c)
         assert.strict.deepEqual(await rejected(ftp.upload(c.fpLocal, './dir/'), '尾斜線'), 'ftpUpload: fpRemote is not a file path, fpRemote is not changed')
-        assert.strict.deepEqual(await rejected(ftp.upload(`${c.fpLocal}.none`, './d/t.bin'), '本機不存在'), `fpLocal[${c.fpLocal}.none] is not a file`)
+        assert.strict.deepEqual(await rejected(ftp.upload(`${c.fpLocal}.none`, './d/t.bin'), '本機不存在'), 'ftpUpload: fpLocal is not a file')
         assert.strict.deepEqual(srv.cmds, [])
     })
 

@@ -251,7 +251,7 @@ function reqLink(link, run, o) {
  * @param {Function} o.canReconnect 輸入判定死連線可否自動重新連線之函數(link)
  * @param {Function} [o.replay=null] 輸入重新連線後重放使用者狀態之函數(link, timeLimit)
  * @param {Integer} o.timeLimit 輸入逾時毫秒
- * @returns {Object} 回傳{ current(), connect(trace), acquire(op, trace), reconnect(old, o), cancelPending(old), clearIf(link) }
+ * @returns {Object} 回傳{ current(), connect(trace), refuse(), acquire(op, trace), reconnect(old, o), cancelPending(old), clearIf(link) }
  */
 function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
     let current = null
@@ -262,6 +262,13 @@ function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
         if (current === link) {
             current = null
         }
+    }
+
+    //refuse, conn於建立任何連線前即被拒(如帳號密碼不合規定)時, 比照連線失敗: 目前連線為已死且未就緒者(操作視為未連線, quit照常完成)
+    let refuse = () => {
+        let link = genLink(null, () => {})
+        link.markDead('CLOSED')
+        current = link
     }
 
     //connect, 建立新連線並等待就緒; 就緒前即為目前連線, 使conn未await即呼叫之操作能等待之
@@ -461,6 +468,7 @@ function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
     return {
         current: () => current,
         connect,
+        refuse,
         acquire,
         reconnect,
         cancelPending,

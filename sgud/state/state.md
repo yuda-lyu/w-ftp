@@ -33,6 +33,21 @@
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫改前與改後之 `src`)結果相同(87 通過、3 失敗,3 案改前即敗,與本庫改動無關).
 - **最近一次驗證**:2026-11-28(本機 Windows、Node 24.22、wsemi 1.9.83):全套 308 案,307 通過、1 略過(實機跨磁碟案,本機單碟);連線、下載、上傳相關測試檔連跑 8 輪(定稿碼,各 217 通過、1 略過)與先前 12 輪皆無失敗;變異 62 項殺 61;`.jsdoc` 實跑無 ERROR;eslint 0;建置冒煙(輸出至暫存)之 UMD 兩協定 conn、cwd、上傳、下載、連不上皆如預期;尚未發布.
 
+## 送上伺服器之字串檢查(控制字元與首尾空白;FTP 與 SFTP)
+
+- **現況**:規則 R-ARG-01～R-ARG-06 皆已實作(見 `sgud/rule/rulebook.md`;排程第 716 項與接續輪,尚未發布):FTP 之遠端路徑、帳號、密碼與 `syncToRemote` 由本機檔名組出之路徑含控制字元(U+0000～U+001F、U+007F)者於送出前 reject;FTP 遠端路徑首尾空白、建資料夾操作之資料夾段結尾空白、本機名稱任一段結尾空白者亦 reject;jsftp 指令送出點另擋含控制字元之指令;SFTP 之遠端路徑含 NUL 者於送出前 reject;單一擁有者 `src/chkRemoteArg.mjs`.
+- **測試**:`test/api-ftp-arg-ctl.test.mjs`、`test/api-ftp-arg-trim.test.mjs`、`test/api-sftp-arg-nul.test.mjs`、`test/unit-remote-arg-check.test.mjs`、`test/unit-remote-arg-entries.test.mjs`(AST 盤點守門,掃描器 `test/lib/scanRemoteSinks.mjs`);夾具 `fakeFtpServer`(`opt.anyLineEnd`)、`fakeSftpServer`(`reqs`).
+- **已知缺口**:呼叫端給定之本機路徑不在本檢查;真實 FTP 伺服器未實測(SFTP 之 NUL 處置以本機 OpenSSH `sftp-server` 實測);帳號密碼之首尾空白不檢.
+- **下游**:下游自有套件之測試(沙箱複本,指向本庫改前與改後之 `src`)皆通過.盤點結果:使用端由設定傳入之帳號、密碼、資料夾若帶尾端換行(改版前被 jsftp 修剪而可用)改為 reject;資料夾設定首尾帶空白者改為 reject;以遠端列舉之名稱組路徑者,含控制字元之名稱改為 reject.
+
+## 伺服器回報之名稱成為路徑(`syncToLocal`、`syncToRemote`;FTP 與 SFTP)
+
+- **現況**:規則 R-SN-01～R-SN-04、R-MSG-01 皆已實作(見 `sgud/rule/rulebook.md`;排程第 716 項接續輪,尚未發布):`syncToLocal` 對 `../`、絕對路徑、磁碟代號、UNC 與 Windows 無法原樣儲存之名稱、僅大小寫不同之兩檔整次以固定訊息 reject,任何寫檔前;`syncToRemote` 拒非單一名稱;失敗訊息不回顯輸入值;單一擁有者 `src/chkServerName.mjs`.
+- **測試**:`test/unit-server-name.test.mjs`、`test/api-sync-server-names.test.mjs`、`test/api-error-echo.test.mjs`、`test/unit-error-messages.test.mjs`(AST 盤點守門);夾具 `fakeFtpServer`、`fakeSftpServer`(`hooks.RESOLVE`、`READDIR` 之 `reply` 可指定目錄與大小).
+- **已知缺口**:既有之連結或目錄連接點、8.3 短名、macOS 大小寫衝突未處理(帳本〈已知限制〉);非 Windows 之平台只實測純函式(以 `platform` 參數),未於實機跑整合案.
+- **下游**:下游自有套件之測試(沙箱複本,指向本庫已發布版與目前 `src`)皆 101 通過.該下游若自行以列舉名稱組本機路徑,本庫之檢查涵蓋不到(README 已寫使用端須自行檢查).
+- **最近一次驗證**:2026-11-28(本機 Windows 11、Node 24.22.1、wsemi 1.9.83):全套 865 案,864 通過、1 略過(實機跨磁碟案,本機單碟);修前紅與變異(123 個植入全殺)見規則帳本;eslint 0、`.jsdoc` 實跑無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定正常同步與上傳、敵意名稱與首尾空白拒絕如預期;尚未發布.
+
 ## 單次呼叫 opt 之讀取(`getOptReader`)
 
 - **現況**:規則 R-OPT-01 已實作(見 `sgud/rule/rulebook.md`;依賴 wsemi 1.9.82 以上):`src/downloadViaTemp.mjs` 讀單次呼叫 opt 之 `onTrace`、`fdDownloadTemp` 一律經 wsemi `getOptReader('w-ftp downloadViaTemp', optCall).read(鍵)`,原自寫之 `readKey` 已刪;opt 之對外語意(讀取拋錯與非物件視為未給)不變,本庫無 `opt.debug` 警告出口與 `funLog` 差異.

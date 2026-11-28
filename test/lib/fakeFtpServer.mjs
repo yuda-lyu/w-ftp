@@ -18,6 +18,7 @@ import path from 'path'
  * @param {String} [opt.home='/'] 輸入登入後之工作目錄(伺服器端絕對路徑)字串，預設'/'
  * @param {String} [opt.greeting='220 fake ftp server ready'] 輸入歡迎訊息行字串，供模擬拒絕服務(如421)之伺服器
  * @param {Boolean} [opt.keepData=false] 輸入控制連線關閉時是否保留其數據連線布林值(供斷言客戶端自行釋放數據連線)，預設false
+ * @param {Boolean} [opt.anyLineEnd=false] 輸入單獨之CR或LF是否亦視為指令結束布林值(比照寬鬆之真實伺服器, 供指令注入案)，預設false只認CR LF
  * @param {Function} [opt.hooks.GREET] 輸入歡迎訊息攔截函數，收到{ n, send }：n為第幾條控制連線(自1起)，呼叫send()才送歡迎訊息(可延後或不呼叫，send(line)改送該行)
  * @param {String} [opt.username='u1'] 輸入允許登入之帳號字串，預設'u1'
  * @param {String} [opt.password='p1'] 輸入允許登入之密碼字串，預設'p1'
@@ -28,6 +29,7 @@ import path from 'path'
  * @param {Function} [opt.hooks.STOR] 輸入STOR攔截函數(可為async)，收到{ path, fp, reply, waitDs, closeDsrv, store, destroy }：fp為實體路徑，store()依原版接收並寫入，destroy()銷毀控制連線；供模擬停滯、只收部分、426、552等情境
  * @param {Function} [opt.hooks.CMD] 輸入任一指令(登入指令除外)之攔截函數，收到{ cmd, arg, reply, next, destroy }；回傳true代表已接手(不再依原版處理，可延後呼叫next()依原版處理、或不呼叫模擬停滯)
  * @param {Boolean} [opt.renameOverwrite=true] 輸入RNTO於目標已存在時是否覆蓋布林值，false比照拒絕覆蓋之伺服器回553，預設true
+ * @param {Function} [opt.hooks.RESOLVE] 輸入客戶端路徑解析函數，收到客戶端路徑字串，回傳字串即以該實體路徑取代原版解析(供模擬回報任意名稱之伺服器仍能供應其內容)，回傳非字串照原版
  * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、指令紀錄陣列cmds、目前控制連線數函數nControl、累計控制連線數函數nAccept、
  *  伺服器主動關閉控制連線之函數dropControls({ how: '421'|'end'|'reset' }, 待各控制socket於伺服器端關閉後resolve)、等待控制連線數降至n之函數waitControls(n)與關閉伺服器函數close
  */
@@ -62,6 +64,9 @@ let fakeFtpServer = async (opt = {}) => {
 
     //keepData
     let keepData = opt.keepData === true
+
+    //reLineEnd, 控制連線之指令分隔: 預設只認CR LF; anyLineEnd為true時比照寬鬆之真實伺服器, 單獨之CR或LF亦視為指令結束
+    let reLineEnd = opt.anyLineEnd === true ? /\r\n|\r|\n/ : /\r\n/
 
     //dataSockets, 記錄開啟中之數據socket
     let dataSockets = new Set()
@@ -105,6 +110,12 @@ let fakeFtpServer = async (opt = {}) => {
 
     //resolveP, 將客戶端路徑依當前工作目錄轉為根目錄內實體路徑, 並限制不可逃逸至根目錄外
     let resolveP = (cwd, p) => {
+        if (typeof hooks.RESOLVE === 'function') {
+            let r = hooks.RESOLVE(p)
+            if (typeof r === 'string') {
+                return r
+            }
+        }
         return path.resolve(fdRoot, '.' + path.posix.resolve(cwd, p || '.'))
     }
 
@@ -422,10 +433,10 @@ let fakeFtpServer = async (opt = {}) => {
         })
         socket.on('data', (d) => {
             state.buf += d.toString()
-            let i
-            while ((i = state.buf.indexOf('\r\n')) >= 0) {
-                let line = state.buf.slice(0, i)
-                state.buf = state.buf.slice(i + 2)
+            let m
+            while ((m = reLineEnd.exec(state.buf)) !== null) {
+                let line = state.buf.slice(0, m.index)
+                state.buf = state.buf.slice(m.index + m[0].length)
                 if (mode === 'mute') {
                     continue
                 }

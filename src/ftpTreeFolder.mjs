@@ -1,4 +1,5 @@
 import get from 'lodash-es/get.js'
+import each from 'lodash-es/each.js'
 import ispint from 'wsemi/src/ispint.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import getFileName from 'wsemi/src/getFileName.mjs'
@@ -11,6 +12,12 @@ function ftpTreeFolder(fd, ftpLs, opt = {}) {
     //check
     if (!isfun(ftpLs)) {
         return Promise.reject(`ftpLs is not a function`)
+    }
+
+    //checkName, 呼叫端給之名稱檢查(不合即拋錯), 必填: 伺服器回報之名稱須經檢查才組成路徑
+    let checkName = get(opt, 'checkName')
+    if (!isfun(checkName)) {
+        return Promise.reject(`opt.checkName is not a function`)
     }
 
     //levelLimit
@@ -30,6 +37,11 @@ function ftpTreeFolder(fd, ftpLs, opt = {}) {
 
         //readdirSync
         let items = await ftpLs(fd)
+
+        //checkName, 本次列舉之全部名稱於使用任一名稱(含遞迴列舉)前檢查
+        each(items, (item) => {
+            checkName(get(item, 'name'))
+        })
 
         //each
         await pmSeries(items, async(item) => {

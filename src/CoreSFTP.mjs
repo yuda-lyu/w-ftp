@@ -23,6 +23,7 @@ import ftpSyncToRemote from './ftpSyncToRemote.mjs'
 import downloadViaTemp from './downloadViaTemp.mjs'
 import uploadViaTemp from './uploadViaTemp.mjs'
 import connKeeper from './connKeeper.mjs'
+import chkRemoteArg from './chkRemoteArg.mjs'
 
 
 //msgNotFolder, cwd之目標不存在或非資料夾時之固定訊息
@@ -31,10 +32,10 @@ let msgNotFolder = `ftpCwd: can not change the working directory, fpRemote is no
 
 function CoreSFTP(opt = {}) {
 
-    //hostname
+    //hostname, 以下設定無效時之訊息為固定詞彙, 不回顯傳入值
     let hostname = get(opt, 'hostname')
     if (!isestr(hostname)) {
-        throw new Error(`hostname[${hostname}] is not an effective string`)
+        throw new Error(`invalid opt.hostname: must be a non-empty string`)
     }
 
     //port
@@ -48,13 +49,13 @@ function CoreSFTP(opt = {}) {
     //username
     let username = get(opt, 'username')
     if (!isestr(username)) {
-        throw new Error(`username[${username}] is not an effective string`)
+        throw new Error(`invalid opt.username: must be a non-empty string`)
     }
 
     //password
     let password = get(opt, 'password')
     if (!isestr(password)) {
-        throw new Error(`password[${password}] is not an effective string`)
+        throw new Error(`invalid opt.password: must be a non-empty string`)
     }
 
     //timeLimit
@@ -225,6 +226,9 @@ function CoreSFTP(opt = {}) {
 
     async function ftpLs(fdRemote = '.', optCall = {}) {
 
+        //check
+        chkRemoteArg.sftp(fdRemote, 'ftpLs', 'fdRemote')
+
         //acquire
         let trace = downloadViaTemp.traceOf(optCall)
         let link = await keeper.acquire('ftpLs', trace)
@@ -300,6 +304,9 @@ function CoreSFTP(opt = {}) {
     async function ftpMkdir(fpRemote, optCall = {}) {
         //輸入為檔案路徑, 會解析出父資料夾並進行逐層創建
 
+        //check, 整個輸入(含不送出之檔名段)皆檢查
+        chkRemoteArg.sftp(fpRemote, 'ftpMkdir', 'fpRemote')
+
         //sepTreeFolders
         let sstf = sepTreeFolders(fpRemote)
         // console.log('sstf', sstf)
@@ -340,6 +347,7 @@ function CoreSFTP(opt = {}) {
         if (!isestr(fpRemote)) {
             return Promise.reject(`ftpCwd: fpRemote is not an effective string`)
         }
+        chkRemoteArg.sftp(fpRemote, 'ftpCwd', 'fpRemote')
 
         let trace = downloadViaTemp.traceOf(optCall)
         let link = await keeper.acquire('ftpCwd', trace)
@@ -432,6 +440,7 @@ function CoreSFTP(opt = {}) {
 
 
     async function ftpStateTar(fpRemote, optCall = {}) {
+        chkRemoteArg.sftp(fpRemote, 'ftpStat', 'fpRemote')
         let trace = downloadViaTemp.traceOf(optCall)
         let link = await keeper.acquire('ftpStat', trace)
         return statOn(link, rp(fpRemote), fpRemote, { op: 'ftpStat', limit: timeLimit, trace })
@@ -641,13 +650,16 @@ function CoreSFTP(opt = {}) {
 
         //fpRemote
         if (!isestr(fpRemote)) {
-            pm.reject(`fpRemote[${fpRemote}] is not an effective string`)
+            pm.reject(`ftpDownload: invalid fpRemote: must be a non-empty string`)
             return pm
         }
 
+        //check, 先於建立本機資料夾與任何連線操作
+        chkRemoteArg.sftp(fpRemote, 'ftpDownload', 'fpRemote')
+
         //fpLocal
         if (!isestr(fpLocal)) {
-            pm.reject(`fpLocal[${fpLocal}] is not an effective string`)
+            pm.reject(`ftpDownload: invalid fpLocal: must be a non-empty string`)
             return pm
         }
 
@@ -709,13 +721,13 @@ function CoreSFTP(opt = {}) {
 
         //check
         if (!b) {
-            pm.reject(`fpRemote[${fpRemote}] is not a file`)
+            pm.reject(`ftpDownload: fpRemote is not a file`)
             return pm
         }
 
         //check
         if (!iseobj(file)) {
-            pm.reject(`fpRemote[${fpRemote}] does not have information`)
+            pm.reject(`ftpDownload: fpRemote does not have information`)
             return pm
         }
 
@@ -724,7 +736,7 @@ function CoreSFTP(opt = {}) {
 
         //check
         if (!isnum(fileSize)) {
-            pm.reject(`can not get the size of file[${fpRemote}]`)
+            pm.reject(`ftpDownload: can not get the size of file fpRemote`)
             return pm
         }
         fileSize = cint(fileSize)
@@ -940,19 +952,22 @@ function CoreSFTP(opt = {}) {
 
         //fpRemote
         if (!isestr(fpRemote)) {
-            pm.reject(`fpRemote[${fpRemote}] is not an effective string`)
+            pm.reject(`ftpUpload: invalid fpRemote: must be a non-empty string`)
             return pm
         }
 
+        //check, 先於任何連線操作
+        chkRemoteArg.sftp(fpRemote, 'ftpUpload', 'fpRemote')
+
         //fpLocal
         if (!isestr(fpLocal)) {
-            pm.reject(`fpLocal[${fpLocal}] is not an effective string`)
+            pm.reject(`ftpUpload: invalid fpLocal: must be a non-empty string`)
             return pm
         }
 
         //check
         if (!fsIsFile(fpLocal)) {
-            pm.reject(`fpLocal[${fpLocal}] is not a file`)
+            pm.reject(`ftpUpload: fpLocal is not a file`)
             return pm
         }
 
@@ -964,7 +979,7 @@ function CoreSFTP(opt = {}) {
 
         //check
         if (!isnum(fileSize)) {
-            pm.reject(`can not get the size of file[${fpLocal}]`)
+            pm.reject(`ftpUpload: can not get the size of file fpLocal`)
             return pm
         }
         fileSize = cint(fileSize)
@@ -1010,9 +1025,11 @@ function CoreSFTP(opt = {}) {
         download: ftpDownload,
         upload: ftpUpload,
         syncToLocal: async (fdRemote, fdLocal, cbProcess, opt = {}) => {
+            chkRemoteArg.sftp(fdRemote, 'ftpSyncToLocal', 'fdRemote') //先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
             return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...opt, ftpLs, ftpDownload }) //比照CoreFTP轉交opt(原版未轉交, levelLimit等皆被忽略)
         },
         syncToRemote: async (fdLocal, fdRemote, cbProcess, opt = {}) => {
+            chkRemoteArg.sftp(fdRemote, 'ftpSyncToRemote', 'fdRemote') //本機檔名不可能含NUL(檔案系統不允許), 無須另檢本機組出之路徑
             return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...opt, ftpLs, ftpUpload }) //比照CoreFTP轉交opt(原版未轉交)
         },
         stat: ftpStateTar,
