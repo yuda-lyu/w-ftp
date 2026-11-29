@@ -70,17 +70,26 @@ A server decides the names it lists, so a hostile or broken server could report 
 | Sync | Rejected names | Message |
 | --- | --- | --- |
 | both | not a single file or folder name: empty, `.`, `..`, or containing `/` or `NUL` | `ftpSyncToRemote: invalid name from the server: must be a single file or folder name` (upload direction) |
-| `syncToLocal` | the same, plus a resolved local path that is not inside `fdLocal` | `ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal` |
-| `syncToLocal` on Windows | `\` or `:` (drive letters such as `C:x` or `q:x`, NTFS data streams), a trailing dot or space (including `.. ` and `...`; ordinary Windows programs would treat `a.txt.` as `a.txt`), reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, `CONIN$`, `CONOUT$`, also with an extension such as `nul.txt` or `aux.c`, which older Windows versions treat as devices) | as above |
+| `syncToLocal` | the same, plus names containing `\` (on every platform) and a resolved local path that is not inside `fdLocal` | `ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal` |
+| `syncToLocal` on Windows | `:` (drive letters such as `C:x` or `q:x`, NTFS data streams), `<`, `>`, `"`, `\|`, `?`, `*` and control characters `U+0001`–`U+001F` (Windows cannot create such files), a trailing dot or space (including `.. ` and `...`; ordinary Windows programs would treat `a.txt.` as `a.txt`), reserved device names (`CON`, `PRN`, `AUX`, `NUL`, `COM0`–`COM9`, `LPT0`–`LPT9`, `CONIN$`, `CONOUT$`, also with an extension such as `nul.txt` or `aux.c`, which older Windows versions treat as devices) | as above |
 | `syncToLocal` on Windows | two different remote files that differ only in letter case and would be saved as the same local file | `ftpSyncToLocal: invalid names from the server: must not differ only in letter case` |
 
 * The local target folder itself (`fdLocal`) is still created if it does not exist; nothing else is written when the sync is rejected.
-* On Linux and macOS, `\`, `:`, trailing dots and the Windows device names are legal file names and are accepted (they cannot escape the target folder there).
-* `syncToRemote` only checks the first row: the server names are never turned into local paths.
+* On Linux and macOS, `:`, `<`, `>`, `"`, `|`, `?`, `*`, control characters, trailing dots or spaces and the Windows device names are legal file names and are accepted. `\` is rejected there too, although it is a legal character on those systems.
+* `syncToRemote` only checks the first row: the server names are never turned into local paths (so names such as `a\b` or `a?b` on a Linux server do not affect an upload).
+* The name and path checks use `isFileName` and `isPathInside` of [wsemi](https://github.com/yuda-lyu/wsemi).
 * Not covered: links or junctions that **already exist** inside `fdLocal` are followed (the server cannot create them); on NTFS volumes with short names enabled, a name such as `LONGFI~1.TXT` refers to an existing long file name inside the same folder; on macOS (case-insensitive by default) two remote files that differ only in case or Unicode normalization overwrite each other without an error. On Windows the case comparison follows the lower-case form of each letter, which may differ from a particular volume's table for rare characters.
 * `ls` does not check names. For FTP the listing parser also trims leading and trailing whitespace and normalizes names to Unicode NFC, so `syncToLocal` requests the trimmed name; SFTP returns the names as the server reports them. If you build local paths from `ls` results yourself, validate each name first.
 
 ## Breaking changes
+Next release after 1.0.84:
+
+* On Windows, `syncToLocal` rejects the whole sync, before writing any file, when a listed name contains `<`, `>`, `"`, `|`, `?`, `*` or a control character `U+0001`–`U+001F`, with the `invalid name from the server` message. Such a name used to pass the name check and the sync then failed at that file, after the files before it had been saved (FTP reported a control character as `... must not contain control characters`). An empty folder with such a name, or one that `levelLimit` does not enter, used to be accepted (FTP rejected a control character only when it listed that folder) and now rejects the sync.
+* On Linux and macOS, `syncToLocal` now rejects names containing `\` (they used to be saved there).
+* A local junction of the mount-point kind (Windows) whose target is in another folder is now treated like any other directory link: `syncToLocal` and `syncToRemote` reject it as `fdLocal` (`fdLocal is not a folder`), and such a folder inside `fdLocal` is no longer listed, so `syncToRemote` does not upload its files and `syncToLocal` downloads the matching remote files again.
+* Named pipes, sockets and device files are no longer treated as local files or folders; for example `upload` rejects them with `ftpUpload: fpLocal is not a file`.
+* Requires `wsemi` 1.9.86 or later.
+
 Next release after 1.0.81:
 
 * **Security:** `syncToLocal` used to write files outside the local target folder when the server reported names such as `../x`, `a/../../x` or an absolute path (the sync even reported success). It now rejects the whole sync before writing any file (see *Names reported by the server*). On Windows it also rejects names with `\` or `:`, trailing dots or spaces, reserved device names (including `nul.txt`, `aux.c`) and pairs of files that differ only in letter case, which used to be saved, overwrite each other or fail halfway. `syncToRemote` rejects listed names that are not a single file or folder name.

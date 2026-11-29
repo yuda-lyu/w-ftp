@@ -341,8 +341,8 @@ async function upload(fpLocal, fpRemote, cbProcess = null, opt = {}) {
  *
  * 各檔依序以download下載(先寫入暫存區，完成才移至本機資料夾)，某檔失敗即reject，其後之檔不再下載，已下載者保留，失敗之檔維持舊檔
  * fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於建立本機資料夾與送出任何指令之前reject(`ftpSyncToLocal: invalid fdRemote: ...`)；FTP另拒fdRemote首尾含空白者。
- * 伺服器回報之名稱(列舉結果)會組成本機路徑，故列舉完全部層(任何檔下載前)即逐一檢查：不是單一檔名或資料夾名(空字串、`.`、`..`、含`/`或NUL)，或落點不在fdLocal之內者，整次以固定訊息reject(`ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal`)，不寫入任何檔(fdLocal本身照舊先建立)；
- * Windows另拒含反斜線或冒號、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9等，加副檔名者亦同)之名稱(同上訊息)，以及僅大小寫不同而落在同一本機檔之兩個遠端檔(`ftpSyncToLocal: invalid names from the server: must not differ only in letter case`)。levelLimit以下未列舉之層不影響。FTP回報之名稱含控制字元者(非上述情形)仍於送出含該名稱之指令前reject(操作名為`ftpDownload`或`ftpLs`)，見README之Path and argument safety。
+ * 伺服器回報之名稱(列舉結果)會組成本機路徑，故列舉完全部層(任何檔下載前)即逐一檢查：不是單一檔名或資料夾名(空字串、`.`、`..`、含`/`、反斜線或NUL)，或落點不在fdLocal之內者，整次以固定訊息reject(`ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal`)，不寫入任何檔(fdLocal本身照舊先建立)；
+ * Windows另拒含冒號、Windows檔名不允許之字元(< > " | ? * 與控制字元U+0001～U+001F)、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9等，加副檔名者亦同)之名稱(同上訊息)，以及僅大小寫不同而落在同一本機檔之兩個遠端檔(`ftpSyncToLocal: invalid names from the server: must not differ only in letter case`)。名稱之判定為wsemi之isFileName(win32Strict)，落點之判定為wsemi之isPathInside。levelLimit以下未列舉之層不影響。非Windows時FTP回報之名稱含控制字元者仍於送出含該名稱之指令前reject(操作名為`ftpDownload`或`ftpLs`)，見README之Path and argument safety。
  *
  * @param {String} opt.fdRemote 輸入伺服器上指定資料夾字串
  * @param {String} opt.fdLocal 輸入本機指定資料夾字串

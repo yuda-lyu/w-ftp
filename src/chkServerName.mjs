@@ -1,10 +1,6 @@
 //本模組為伺服器回報之名稱(列舉結果)組成路徑前之檢查(FTP與SFTP共用, 單一擁有者): 伺服器可回任意字串, 含'..'、分隔字元、磁碟代號、UNC等者組成本機路徑即寫到目標資料夾之外;
-//  ftpTreeFolder對每次列舉之全部名稱呼叫呼叫端給之檢查(使用任一名稱前), ftpTreeFilesInLocalAndRemote組本機路徑時另核對落點; 拒絕訊息為固定詞彙, 不回顯名稱
-import path from 'path'
-
-
-//reDevice, Windows之保留裝置名(Microsoft〈Naming Files〉); 加副檔名者亦同(舊版Windows之路徑正規化視為裝置)
-let reDevice = /^(con|prn|aux|nul|conin\$|conout\$|com[0-9\xB9\xB2\xB3]|lpt[0-9\xB9\xB2\xB3])$/i
+//  ftpTreeFolder對每次列舉之全部名稱呼叫呼叫端給之檢查(使用任一名稱前), ftpTreeFilesInLocalAndRemote組本機路徑時另核對落點(wsemi isPathInside); 拒絕訊息為固定詞彙, 不回顯名稱
+import isFileName from 'wsemi/src/isFileName.mjs'
 
 
 //msgEntry, 名稱非單一檔名或資料夾名時之固定訊息(上傳方向)
@@ -20,7 +16,10 @@ let msgCase = (op) => `${op}: invalid names from the server: must not differ onl
 
 
 /**
- * 名稱是否為單一檔名或資料夾名(各平台): 非空字串、非'.'與'..'、不含'/'與NUL
+ * 名稱是否為遠端資料夾內之單一檔名或資料夾名(上傳方向): 非空字串、非'.'與'..'、不含'/'與NUL
+ *
+ * 此判定留在本庫而不用wsemi isFileName: 上傳方向之伺服器名稱只用於比對與遞迴列舉遠端資料夾, 不組成本機路徑, 而反斜線、冒號與Windows禁用字元在遠端(多為posix檔案系統)是合法檔名字元;
+ * isFileName各平台一律拒反斜線, 未給platform時另依執行端平台套Windows規則, 用之會使列到此類名稱之syncToRemote整次reject
  *
  * @param {*} name 輸入伺服器回報之名稱
  * @returns {Boolean} 回傳是否為單一名稱
@@ -31,39 +30,16 @@ function isEntry(name) {
 
 
 /**
- * 名稱能否原樣存為本機資料夾內之單一項目。非Windows: 同isEntry; Windows另拒:
- * 反斜線(分隔字元)、冒號(磁碟代號, 如'q:s'解析到他磁碟; NTFS資料流)、尾端之點或空白(一般Win32程式會修剪而指向另一檔, 含'.. '、'...')、保留裝置名
+ * 名稱能否原樣存為本機資料夾內之單一項目(下載方向): 須為字串(列舉名稱恒為字串, isFileName另收有限數字)且通過wsemi isFileName之win32Strict判定
+ *
+ * 各平台拒非單一名稱(空字串、'.'、'..'、含'/'、反斜線或NUL); Windows另拒冒號、<>"|?*、控制字元、尾端之點或空白、保留裝置名(規則內容之擁有者為isFileName)
  *
  * @param {*} name 輸入伺服器回報之名稱
  * @param {String} [platform=process.platform] 輸入本機平台字串
  * @returns {Boolean} 回傳能否儲存
  */
 function isSavable(name, platform = process.platform) {
-    if (!isEntry(name)) {
-        return false
-    }
-    if (platform !== 'win32') {
-        return true
-    }
-    if (/[\\:]/.test(name) || /[. ]$/.test(name)) {
-        return false
-    }
-    let base = name.split('.')[0].replace(/ +$/, '')
-    return !reDevice.test(base)
-}
-
-
-/**
- * fp解析後是否位於資料夾fd之內(不含fd本身); 以解析後之相對路徑判斷(不以字串前綴), Windows不分大小寫
- *
- * @param {String} fd 輸入資料夾路徑
- * @param {String} fp 輸入路徑
- * @param {Object} [pm=path] 輸入路徑模組(path.win32或path.posix)
- * @returns {Boolean} 回傳是否位於其內
- */
-function isInside(fd, fp, pm = path) {
-    let rel = pm.relative(fd, fp)
-    return rel !== '' && rel !== '..' && !rel.startsWith(`..${pm.sep}`) && !pm.isAbsolute(rel)
+    return typeof name === 'string' && isFileName(name, { platform, win32Strict: true })
 }
 
 
@@ -101,7 +77,6 @@ function hasCaseClash(files, platform = process.platform) {
 let chkServerName = {
     isEntry,
     isSavable,
-    isInside,
     hasCaseClash,
     msgEntry,
     msgLocal,

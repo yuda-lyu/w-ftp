@@ -291,20 +291,27 @@ describe('api-ftp-arg-ctl', function() {
             return false
         }
 
-        it('syncToLocal: 伺服器回報之檔名含控制字元, 以固定訊息reject且不送出含該名稱之指令', async function() {
-            let { c, srv, ftp } = await connected('lsfile', { hooks: { CMD: listing('-rw-r--r-- 1 ftp ftp 3 Jan 01 00:00 e\x01.txt') } })
-            let n = srv.cmds.length
-            let r = await settleWithin(ftp.syncToLocal('.', `${c.fdLocal}/out`), 6000)
-            await settleWithin(ftp.pwd(), 4000)
-            assert.deepStrictEqual({ outcome: outcomeOf(r), sent: srv.cmds.slice(n) }, { outcome: msg('ftpDownload'), sent: ['stat .', 'pwd'] })
-        })
+        //syncToLocal之列舉名稱: U+0001於Windows本機不能建立, 列舉時即以名稱檢查之固定訊息reject(R-SN-02); 其他平台由送出端之控制字元檢查擋下;
+        //  U+007F各平台本機皆可建立, 一律由送出端之控制字元檢查擋下. 兩者皆不送出含該名稱之指令
+        let msgName = 'ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal'
+        let ctlNames = [['U+0001', '\x01', process.platform === 'win32'], ['U+007F', '\x7F', false]]
 
-        it('syncToLocal: 伺服器回報之資料夾名含控制字元, 列舉該層前reject', async function() {
-            let { c, srv, ftp } = await connected('lsdir', { hooks: { CMD: listing('drw-r--r-- 1 ftp ftp 0 Jan 01 00:00 d\x01') } })
-            let n = srv.cmds.length
-            let r = await settleWithin(ftp.syncToLocal('.', `${c.fdLocal}/out`), 6000)
-            await settleWithin(ftp.pwd(), 4000)
-            assert.deepStrictEqual({ outcome: outcomeOf(r), sent: srv.cmds.slice(n) }, { outcome: msg('ftpLs', 'fdRemote'), sent: ['stat .', 'pwd'] })
+        ctlNames.forEach(([label, ch, byName], i) => {
+            it(`syncToLocal: 伺服器回報之檔名含控制字元(${label}), 以固定訊息reject且不送出含該名稱之指令`, async function() {
+                let { c, srv, ftp } = await connected(`lsfile${i}`, { hooks: { CMD: listing(`-rw-r--r-- 1 ftp ftp 3 Jan 01 00:00 e${ch}.txt`) } })
+                let n = srv.cmds.length
+                let r = await settleWithin(ftp.syncToLocal('.', `${c.fdLocal}/out`), 6000)
+                await settleWithin(ftp.pwd(), 4000)
+                assert.deepStrictEqual({ outcome: outcomeOf(r), sent: srv.cmds.slice(n) }, { outcome: byName ? msgName : msg('ftpDownload'), sent: ['stat .', 'pwd'] })
+            })
+
+            it(`syncToLocal: 伺服器回報之資料夾名含控制字元(${label}), 列舉該層前reject`, async function() {
+                let { c, srv, ftp } = await connected(`lsdir${i}`, { hooks: { CMD: listing(`drw-r--r-- 1 ftp ftp 0 Jan 01 00:00 d${ch}`) } })
+                let n = srv.cmds.length
+                let r = await settleWithin(ftp.syncToLocal('.', `${c.fdLocal}/out`), 6000)
+                await settleWithin(ftp.pwd(), 4000)
+                assert.deepStrictEqual({ outcome: outcomeOf(r), sent: srv.cmds.slice(n) }, { outcome: byName ? msgName : msg('ftpLs', 'fdRemote'), sent: ['stat .', 'pwd'] })
+            })
         })
 
         it('syncToRemote: 伺服器回報之資料夾名含控制字元, 列舉該層前reject且未上傳', async function() {

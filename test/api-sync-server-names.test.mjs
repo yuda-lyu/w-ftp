@@ -108,15 +108,25 @@ describe('api-sync-server-names', function() {
     let both = ['FTP', 'SFTP']
     let hostile = [
         ['上層(../)', '../ESC-1.txt', both, false],
-        ['反斜線上層(..\\)', '..\\ESC-2.txt', both, true],
+        ['反斜線上層(..\\)', '..\\ESC-2.txt', both, false],
         ['中段上層(a/../..)', 'a/../../ESC-3.txt', both, false],
         ['多層上層', '../../../ESC-4.txt', both, false],
         ['前綴相同之兄弟資料夾', '../out-evil/ESC-5.txt', both, false],
         ['含子資料夾段', 'sub/ESC-6.txt', both, false],
         ['絕對路徑(磁碟代號與/)', (c) => abs(c), both, false],
         ['絕對路徑(根起首)', (c) => abs(c).replace(/^[A-Za-z]:/, ''), both, false],
-        ['絕對路徑(磁碟代號與\\)', (c) => `${c.box}\\ESC-bs.txt`, both, true],
-        ['裝置命名空間(\\\\?\\)', (c) => `\\\\?\\${c.box}\\ESC-unc.txt`, both, true],
+        ['絕對路徑(磁碟代號與\\)', (c) => `${c.box}\\ESC-bs.txt`, both, false],
+        ['裝置命名空間(\\\\?\\)', (c) => `\\\\?\\${c.box}\\ESC-unc.txt`, both, false],
+        ['名稱中段反斜線', 'a\\b.txt', both, false],
+        ['Windows禁用字元<', 'a<b.txt', both, true],
+        ['Windows禁用字元>', 'a>b.txt', both, true],
+        ['Windows禁用字元"', 'a"b.txt', both, true],
+        ['Windows禁用字元|', 'a|b.txt', both, true],
+        ['Windows禁用字元?', 'a?b.txt', both, true],
+        ['Windows禁用字元*', 'a*b.txt', both, true],
+        ['控制字元U+0001', 'a\u0001b.txt', both, true],
+        ['控制字元TAB', 'a\tb.txt', both, true],
+        ['控制字元U+001F', 'a\u001Fb.txt', both, true],
         ['冒號(NTFS資料流)', 'x1:s', both, true],
         ['尾端點', 'tail.', both, true],
         ['尾端空白', 'tail ', ['SFTP'], true],
@@ -191,18 +201,30 @@ describe('api-sync-server-names', function() {
             })
 
             //資料夾名成為本機路徑段, 套同一規則(含levelLimit邊界上不遞迴之資料夾與空資料夾)
-            for (let [label, dirName] of [['保留名NUL', 'NUL'], ['尾端點', 'sub.'], ['冒號', 'x1:d']]) {
+            for (let [i, [label, dirName]] of [['保留名NUL', 'NUL'], ['尾端點', 'sub.'], ['冒號', 'x1:d'], ['問號', 'q?d'], ['星號', 'q*d'], ['控制字元U+0001', 'q\u0001d']].entries()) {
                 it(`資料夾名為本機不可儲存者(${label}): Windows整次reject, 空資料夾亦同`, async function() {
                     if (!isWin) {
                         this.skip()
                     }
-                    let res = await run(`wdir${label.length}${dirName.length}`, () => ({
+                    let res = await run(`wdir${i}`, () => ({
                         '.': ['good.txt', { name: dirName, dir: true }],
                         [`./${dirName}`]: [],
                     }))
                     assertRejected(res, msgLocal)
                 })
             }
+
+            //Windows禁用字元之名稱原先通過名稱檢查, 於寫檔時才失敗(此前已列在前面之檔先寫入); 改後於任何寫檔前整次reject
+            it('Windows禁用字元之檔案排在好檔之後: 以固定訊息reject, 排在前之好檔亦未寫入', async function() {
+                if (!isWin) {
+                    this.skip()
+                }
+                let res = await run('winfile', () => ({
+                    '.': ['good1.txt', { name: 'sub', dir: true }, 'good2.txt'],
+                    './sub': ['deep.txt', 'q?.txt'],
+                }))
+                assertRejected(res, msgLocal)
+            })
 
             it('拒絕後實例仍可用(ls與quit)', async function() {
                 let res = await run('after', () => ({ '.': ['good.txt', '../ESC.txt'] }))
@@ -243,7 +265,7 @@ describe('api-sync-server-names', function() {
             })
 
             it('點起首、中段點與空白、中文等一般名稱照常同步, 寫入之內容正確且僅在目標內', async function() {
-                let names = ['good.txt', '..a', 'a..b', '.env', 'a b.txt', ' lead.txt', '中文.txt', 'nulx', 'console.log']
+                let names = ['good.txt', '..a', 'a..b', '.env', 'a b.txt', ' lead.txt', '中文.txt', 'nulx', 'console.log', 'a(b)\'c&d%e#f!g@h+i=j,k;l[m]n{o}p^q`r']
                 //FTP之列表解析去除名稱前導空白(parse-listing), 故該名稱只於SFTP斷言
                 let list = proto === 'FTP' ? names.filter((v) => v !== ' lead.txt') : names
                 let res = await run('benign', () => ({
@@ -310,9 +332,15 @@ describe('api-sync-server-names', function() {
                 assert.deepStrictEqual({ outcome: outcomeOf(r), tree: tree(c.fdSrv), stored: stored(proto, srv) }, { outcome: msgEntry, tree: before, stored: 0 })
             })
 
-            it('只影響本機儲存之名稱(反斜線、冒號、尾端點、保留名、僅大小寫不同)於上傳方向照常同步', async function() {
-                let { c, r } = await run('localonly', { '.': ['..\\x', 'x1:s', 'tail.', 'NUL', 'nul.txt', 'a.txt', 'A.TXT'] })
+            it('只影響本機儲存之名稱(反斜線、冒號、Windows禁用字元、尾端點、保留名、僅大小寫不同)於上傳方向照常同步', async function() {
+                //控制字元之檔名只於SFTP斷言(FTP之遠端資料夾名含控制字元者送出前即拒, 檔名不送出, 另由R-ARG之案守住)
+                let ctl = proto === 'SFTP' ? ['a\u0001b', 'a\tb'] : []
+                let { c, r } = await run('localonly', {
+                    '.': ['..\\x', 'x1:s', 'tail.', 'NUL', 'nul.txt', 'a.txt', 'A.TXT', 'a<b', 'a>b', 'a"b', 'a|b', 'a?b', 'a*b', ...ctl, { name: 'q?d\\e', dir: true }],
+                    './q?d\\e': ['inner*.txt'],
+                })
                 assert.strict.deepEqual(outcomeOf(r), 'resolve')
+                assert.strict.deepEqual(r.value.num, 1)
                 assert.strict.deepEqual(fs.readFileSync(`${c.fdSrv}/up.txt`, 'utf8'), 'upload body')
             })
 

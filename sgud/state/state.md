@@ -23,30 +23,30 @@
 - **現況**:規則 R-UL-01～R-UL-08 皆已實作(見 `sgud/rule/rulebook.md`;需求出處:使用端 Gitea #214 §4 第 6 項):遠端同資料夾暫存名、大小核對後改名(SFTP posix-rename,不支援或被拒時退回 rename 與非原子交換)、失敗刪暫存且舊目標不動、各階段 `timeLimit` 到時銷毀連線並重連清理(重新連線改經 `connKeeper`)、FTP 串流讀本機檔且不再改變工作目錄、SFTP 改自寫並行寫入(不用 `fastPut`)、SFTP `syncToRemote` 轉交 opt、`upload` 第 4 參數 `onTrace`.
 - **測試**:`test/unit-upload-via-temp.test.mjs`(共用流程,傳輸端替身、逾時以假時鐘)、`test/api-sftp-upload-temp.test.mjs`、`test/api-ftp-upload-temp.test.mjs`(真實 `WFtp` 經假伺服器)、`test/api-upload-stall-exit.test.mjs`(逾時後子行程自行退出);夾具 `test/lib/ulTestKit.mjs`、`clientUploadFlow.mjs`、`fakeSftpServer`(寫入、改名、posix-rename 擴充、`hooks.WRITE/RENAME/REMOVE/AUTH`)、`fakeFtpServer`(逐段寫入之 STOR、RNFR/RNTO/DELE、`hooks.STOR/CMD`、`renameOverwrite`).
 - **已知缺口**:崩潰或無法重連之遠端暫存名不自動清理;目標權限與符號連結不保留;FTP 之 `SIZE` 不支援者上傳一律失敗;真實 FTP 伺服器未實測(本機只有假伺服器;SFTP 於第 658 項另以 Git 內附之 OpenSSH `sftp-server` 實測 8 情境,第 708 項之連線生命週期僅以假伺服器驗證).
-- **最近一次驗證**:2026-11-28(本機 Windows、Node 24.22、wsemi 1.9.83):全套 203 案,202 通過、1 略過(實機跨磁碟案,本機單碟);上傳四檔(103 案)連跑 10 次皆通過;變異 47 項全殺;建置冒煙(輸出至暫存)之 UMD 兩協定上傳成功;尚未發布.
+- **最近一次驗證**:2026-11-28(本機 Windows、Node 24.22、wsemi 1.9.83):全套 203 案,202 通過、1 略過(實機跨磁碟案,本機單碟);上傳四檔(103 案)連跑 10 次皆通過;變異 47 項全殺;建置冒煙(輸出至暫存)之 UMD 兩協定上傳成功;已含於 1.0.84.
 
 ## 連線生命週期、逾時、重新連線與路徑(FTP 與 SFTP)
 
-- **現況**:規則 R-CN-01～R-CN-06 皆已實作(見 `sgud/rule/rulebook.md`;排程第 708 項,尚未發布):`conn` 就緒才 resolve 且連線錯誤以固定訊息 reject(不中止行程);所有公開操作之 `timeLimit` 生效且到時銷毀本次所用之連線;FTP 停用 jsftp 隱式重連、重新連線時重放 `cwd`(無法重放即須重新 `conn`);SFTP `cwd`/`pwd` 可用(由本套件保存工作資料夾);`mkdir`、`upload`、`syncToRemote` 之絕對路徑與含 `..`、`.` 起首名稱之路徑寫到正確位置;`conn` 等公開操作接受 `opt.onTrace`(`connect`、`reconnect`、`timeout`).
+- **現況**:規則 R-CN-01～R-CN-06 皆已實作(見 `sgud/rule/rulebook.md`;排程第 708 項,已含於 1.0.84):`conn` 就緒才 resolve 且連線錯誤以固定訊息 reject(不中止行程);所有公開操作之 `timeLimit` 生效且到時銷毀本次所用之連線;FTP 停用 jsftp 隱式重連、重新連線時重放 `cwd`(無法重放即須重新 `conn`);SFTP `cwd`/`pwd` 可用(由本套件保存工作資料夾);`mkdir`、`upload`、`syncToRemote` 之絕對路徑與含 `..`、`.` 起首名稱之路徑寫到正確位置;`conn` 等公開操作接受 `opt.onTrace`(`connect`、`reconnect`、`timeout`).
 - **測試**:`test/api-ftp-conn.test.mjs`、`test/api-sftp-conn.test.mjs`、`test/api-conn-exit.test.mjs`(子行程:不中止、可退出)、`test/unit-conn-keeper.test.mjs`、`test/unit-sep-tree-folders.test.mjs`;夾具 `test/lib/connTestKit.mjs`、`clientConnFlow.mjs`、`fakeFtpServer`(`home`、`greeting`、`keepData`、`dropControls`、`hooks.GREET/CMD`,CWD/MKD/PWD 比照真實伺服器)、`fakeSftpServer`(`home`、`dropClients`、`hooks.OPENDIR/READDIR/REALPATH/MKDIR/AUTH`).
 - **已知缺口**:含換行或結尾空白之 FTP 路徑受 jsftp 指令串接影響(改版前即如此);FTP `STAT` 列表含 `.`、`..` 之伺服器於同步列舉行為未改;`conn` 重複呼叫時前一條存活之連線不關閉(改版前即如此);下載之 `cbProcess` 拋錯仍中止行程(改版前即如此,上傳有保護);`syncToRemote` 之遠端資料夾須已存在;真實 FTP／SFTP 伺服器未實測.
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫改前與改後之 `src`)結果相同(87 通過、3 失敗,3 案改前即敗,與本庫改動無關).
-- **最近一次驗證**:2026-11-28(本機 Windows、Node 24.22、wsemi 1.9.83):全套 308 案,307 通過、1 略過(實機跨磁碟案,本機單碟);連線、下載、上傳相關測試檔連跑 8 輪(定稿碼,各 217 通過、1 略過)與先前 12 輪皆無失敗;變異 62 項殺 61;`.jsdoc` 實跑無 ERROR;eslint 0;建置冒煙(輸出至暫存)之 UMD 兩協定 conn、cwd、上傳、下載、連不上皆如預期;尚未發布.
+- **最近一次驗證**:2026-11-28(本機 Windows、Node 24.22、wsemi 1.9.83):全套 308 案,307 通過、1 略過(實機跨磁碟案,本機單碟);連線、下載、上傳相關測試檔連跑 8 輪(定稿碼,各 217 通過、1 略過)與先前 12 輪皆無失敗;變異 62 項殺 61;`.jsdoc` 實跑無 ERROR;eslint 0;建置冒煙(輸出至暫存)之 UMD 兩協定 conn、cwd、上傳、下載、連不上皆如預期;已含於 1.0.84.
 
 ## 送上伺服器之字串檢查(控制字元與首尾空白;FTP 與 SFTP)
 
-- **現況**:規則 R-ARG-01～R-ARG-06 皆已實作(見 `sgud/rule/rulebook.md`;排程第 716 項與接續輪,尚未發布):FTP 之遠端路徑、帳號、密碼與 `syncToRemote` 由本機檔名組出之路徑含控制字元(U+0000～U+001F、U+007F)者於送出前 reject;FTP 遠端路徑首尾空白、建資料夾操作之資料夾段結尾空白、本機名稱任一段結尾空白者亦 reject;jsftp 指令送出點另擋含控制字元之指令;SFTP 之遠端路徑含 NUL 者於送出前 reject;單一擁有者 `src/chkRemoteArg.mjs`.
+- **現況**:規則 R-ARG-01～R-ARG-06 皆已實作(見 `sgud/rule/rulebook.md`;排程第 716 項與接續輪,已含於 1.0.84):FTP 之遠端路徑、帳號、密碼與 `syncToRemote` 由本機檔名組出之路徑含控制字元(U+0000～U+001F、U+007F)者於送出前 reject;FTP 遠端路徑首尾空白、建資料夾操作之資料夾段結尾空白、本機名稱任一段結尾空白者亦 reject;jsftp 指令送出點另擋含控制字元之指令;SFTP 之遠端路徑含 NUL 者於送出前 reject;單一擁有者 `src/chkRemoteArg.mjs`.
 - **測試**:`test/api-ftp-arg-ctl.test.mjs`、`test/api-ftp-arg-trim.test.mjs`、`test/api-sftp-arg-nul.test.mjs`、`test/unit-remote-arg-check.test.mjs`、`test/unit-remote-arg-entries.test.mjs`(AST 盤點守門,掃描器 `test/lib/scanRemoteSinks.mjs`);夾具 `fakeFtpServer`(`opt.anyLineEnd`)、`fakeSftpServer`(`reqs`).
 - **已知缺口**:呼叫端給定之本機路徑不在本檢查;真實 FTP 伺服器未實測(SFTP 之 NUL 處置以本機 OpenSSH `sftp-server` 實測);帳號密碼之首尾空白不檢.
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫改前與改後之 `src`)皆通過.盤點結果:使用端由設定傳入之帳號、密碼、資料夾若帶尾端換行(改版前被 jsftp 修剪而可用)改為 reject;資料夾設定首尾帶空白者改為 reject;以遠端列舉之名稱組路徑者,含控制字元之名稱改為 reject.
 
 ## 伺服器回報之名稱成為路徑(`syncToLocal`、`syncToRemote`;FTP 與 SFTP)
 
-- **現況**:規則 R-SN-01～R-SN-04、R-MSG-01 皆已實作(見 `sgud/rule/rulebook.md`;排程第 716 項接續輪,尚未發布):`syncToLocal` 對 `../`、絕對路徑、磁碟代號、UNC 與 Windows 無法原樣儲存之名稱、僅大小寫不同之兩檔整次以固定訊息 reject,任何寫檔前;`syncToRemote` 拒非單一名稱;失敗訊息不回顯輸入值;單一擁有者 `src/chkServerName.mjs`.
+- **現況**:規則 R-SN-01～R-SN-04、R-FS-01、R-MSG-01 皆已實作(見 `sgud/rule/rulebook.md`;排程第 716 項接續輪已含於 1.0.84;第 728 項之改用尚未發布,依賴 wsemi 1.9.86):`syncToLocal` 對 `../`、絕對路徑、磁碟代號、UNC 與 Windows 無法原樣儲存之名稱(含 `< > " \| ? *` 與控制字元 U+0001～U+001F)、各平台含反斜線之名稱、僅大小寫不同之兩檔,整次以固定訊息 reject,任何寫檔前(名稱判定經 wsemi `isFileName`、落點經 `isPathInside`);`syncToRemote` 只拒非單一名稱(本地 `isEntry`,遠端名稱可含反斜線等);本機資料夾判定經 wsemi `fsIsFolder`(掛載點型目錄連結不算資料夾);失敗訊息不回顯輸入值;單一擁有者 `src/chkServerName.mjs`.
 - **測試**:`test/unit-server-name.test.mjs`、`test/api-sync-server-names.test.mjs`、`test/api-error-echo.test.mjs`、`test/unit-error-messages.test.mjs`(AST 盤點守門);夾具 `fakeFtpServer`、`fakeSftpServer`(`hooks.RESOLVE`、`READDIR` 之 `reply` 可指定目錄與大小).
-- **已知缺口**:既有之連結或目錄連接點、8.3 短名、macOS 大小寫衝突未處理(帳本〈已知限制〉);非 Windows 之平台只實測純函式(以 `platform` 參數),未於實機跑整合案.
+- **已知缺口**:既有之連結或目錄連接點(下載寫入跟隨、列舉不遞迴)、8.3 短名、macOS 大小寫衝突未處理(帳本〈已知限制〉);非 Windows 之平台只實測純函式(以 `platform` 參數),未於實機跑整合案;含 Windows 禁用字元之名稱為整次 reject 而非逐檔略過(是否改逐檔失敗待裁示);下載之本機父資料夾建立失敗之回傳未檢查,於後續步驟才以其他訊息呈現.
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫已發布版與目前 `src`)皆 101 通過.該下游若自行以列舉名稱組本機路徑,本庫之檢查涵蓋不到(README 已寫使用端須自行檢查).
-- **最近一次驗證**:2026-11-28(本機 Windows 11、Node 24.22.1、wsemi 1.9.83):全套 865 案,864 通過、1 略過(實機跨磁碟案,本機單碟);修前紅與變異(123 個植入全殺)見規則帳本;eslint 0、`.jsdoc` 實跑無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定正常同步與上傳、敵意名稱與首尾空白拒絕如預期;尚未發布.
+- **最近一次驗證**:2026-11-29(本機 Windows 11、Node 24.22.1、wsemi 1.9.86):全套 897 案,896 通過、1 略過(實機跨磁碟案,本機單碟);修前紅與變異(第 728 項 19 個植入全殺;第 716 項 123 個)見規則帳本;eslint 0、`.jsdoc` 實跑無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定正常同步與上傳、敵意名稱拒絕如預期;尚未發布.
 
 ## 單次呼叫 opt 之讀取(`getOptReader`)
 

@@ -12,6 +12,7 @@ import strleft from 'wsemi/src/strleft.mjs'
 import strdelleft from 'wsemi/src/strdelleft.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
+import isPathInside from 'wsemi/src/isPathInside.mjs'
 import ftpTreeFolder from './ftpTreeFolder.mjs'
 import chkServerName from './chkServerName.mjs'
 
@@ -102,7 +103,7 @@ async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
         let r = path.resolve(fdLocal, rp)
         // console.log('r', r)
         //落點須在fdLocal之內(名稱檢查之外再核對解析結果)
-        if (!chkServerName.isInside(fdLocal, r)) {
+        if (!isPathInside(fdLocal, r)) {
             throw chkServerName.msgLocal(op)
         }
         return r

@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFtp">WFtp</a></li><li><a href="global.html#conn">conn</a></li><li><a href="global.html#connKeeper">connKeeper</a></li><li><a href="global.html#cwd">cwd</a></li><li><a href="global.html#download">download</a></li><li><a href="global.html#downloadViaTemp">downloadViaTemp</a></li><li><a href="global.html#ftp">ftp</a></li><li><a href="global.html#ftpPath">ftpPath</a></li><li><a href="global.html#ftpPathDirs">ftpPathDirs</a></li><li><a href="global.html#ftpRpathLocal">ftpRpathLocal</a></li><li><a href="global.html#genLink">genLink</a></li><li><a href="global.html#hasCaseClash">hasCaseClash</a></li><li><a href="global.html#isEntry">isEntry</a></li><li><a href="global.html#isFile">isFile</a></li><li><a href="global.html#isFolder">isFolder</a></li><li><a href="global.html#isInside">isInside</a></li><li><a href="global.html#isSavable">isSavable</a></li><li><a href="global.html#ls">ls</a></li><li><a href="global.html#mkdir">mkdir</a></li><li><a href="global.html#pwd">pwd</a></li><li><a href="global.html#quit">quit</a></li><li><a href="global.html#remoteSibling">remoteSibling</a></li><li><a href="global.html#reqLink">reqLink</a></li><li><a href="global.html#resolveFdTemp">resolveFdTemp</a></li><li><a href="global.html#sftp">sftp</a></li><li><a href="global.html#stat">stat</a></li><li><a href="global.html#syncToLocal">syncToLocal</a></li><li><a href="global.html#syncToRemote">syncToRemote</a></li><li><a href="global.html#upload">upload</a></li><li><a href="global.html#uploadViaTemp">uploadViaTemp</a></li><li><a href="global.html#withTimeLimit">withTimeLimit</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFtp">WFtp</a></li><li><a href="global.html#conn">conn</a></li><li><a href="global.html#connKeeper">connKeeper</a></li><li><a href="global.html#cwd">cwd</a></li><li><a href="global.html#download">download</a></li><li><a href="global.html#downloadViaTemp">downloadViaTemp</a></li><li><a href="global.html#ftp">ftp</a></li><li><a href="global.html#ftpPath">ftpPath</a></li><li><a href="global.html#ftpPathDirs">ftpPathDirs</a></li><li><a href="global.html#ftpRpathLocal">ftpRpathLocal</a></li><li><a href="global.html#genLink">genLink</a></li><li><a href="global.html#hasCaseClash">hasCaseClash</a></li><li><a href="global.html#isEntry">isEntry</a></li><li><a href="global.html#isFile">isFile</a></li><li><a href="global.html#isFolder">isFolder</a></li><li><a href="global.html#isSavable">isSavable</a></li><li><a href="global.html#ls">ls</a></li><li><a href="global.html#mkdir">mkdir</a></li><li><a href="global.html#pwd">pwd</a></li><li><a href="global.html#quit">quit</a></li><li><a href="global.html#remoteSibling">remoteSibling</a></li><li><a href="global.html#reqLink">reqLink</a></li><li><a href="global.html#resolveFdTemp">resolveFdTemp</a></li><li><a href="global.html#sftp">sftp</a></li><li><a href="global.html#stat">stat</a></li><li><a href="global.html#syncToLocal">syncToLocal</a></li><li><a href="global.html#syncToRemote">syncToRemote</a></li><li><a href="global.html#upload">upload</a></li><li><a href="global.html#uploadViaTemp">uploadViaTemp</a></li><li><a href="global.html#withTimeLimit">withTimeLimit</a></li></ul>
     
 </nav>
 
@@ -3256,7 +3256,7 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line85">line 85</a>
+        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line61">line 61</a>
     </li></ul></dd>
     
 
@@ -3464,13 +3464,15 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>名稱是否為單一檔名或資料夾名(各平台): 非空字串、非'.'與'..'、不含'/'與NUL</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>名稱是否為遠端資料夾內之單一檔名或資料夾名(上傳方向): 非空字串、非'.'與'..'、不含'/'與NUL</p>
+<p>此判定留在本庫而不用wsemi isFileName: 上傳方向之伺服器名稱只用於比對與遞迴列舉遠端資料夾, 不組成本機路徑, 而反斜線、冒號與Windows禁用字元在遠端(多為posix檔案系統)是合法檔名字元;
+isFileName各平台一律拒反斜線, 未給platform時另依執行端平台套Windows規則, 用之會使列到此類名稱之syncToRemote整次reject</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line28">line 28</a>
+        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line27">line 27</a>
     </li></ul></dd>
     
 
@@ -4194,256 +4196,6 @@ fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)或FTP首
 
     
 
-    <h4 class="name" id="isInside"><span class="type-signature"></span>isInside<span class="signature">(fd, fp, pm<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
-
-    
-
-
-
-
-<dl class="details">
-    
-    <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>fp解析後是否位於資料夾fd之內(不含fd本身); 以解析後之相對路徑判斷(不以字串前綴), Windows不分大小寫</p></li></ul></dd>
-    
-
-    
-    <dt class="tag-source">Source:</dt>
-    <dd class="tag-source"><ul class="dummy"><li>
-        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line64">line 64</a>
-    </li></ul></dd>
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-</dl>
-
-
-
-
-
-
-
-
-
-
-
-
-
-    <h5 class="h5-parameters">Parameters:</h5>
-    
-
-<table class="params">
-    <thead>
-    <tr>
-        
-        <th>Name</th>
-        
-
-        <th>Type</th>
-
-        
-        <th>Attributes</th>
-        
-
-        
-        <th>Default</th>
-        
-
-        <th class="last">Description</th>
-    </tr>
-    </thead>
-
-    <tbody>
-    
-
-        <tr>
-            
-                <td class="name"><code>fd</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">String</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入資料夾路徑</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>fp</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">String</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入路徑</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>pm</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">Object</span>
-
-
-
-            
-            </td>
-
-            
-                <td class="attributes">
-                
-                    &lt;optional><br>
-                
-
-                
-
-                
-                </td>
-            
-
-            
-                <td class="default">
-                
-                    <code>path</code>
-                
-                </td>
-            
-
-            <td class="description last"><p>輸入路徑模組(path.win32或path.posix)</p></td>
-        </tr>
-
-    
-    </tbody>
-</table>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<h5 class="h5-returns">Returns:</h5>
-
-        
-<div class="param-desc">
-    <p>回傳是否位於其內</p>
-</div>
-
-
-
-<dl class="param-type">
-    <dt>
-        Type
-    </dt>
-    <dd>
-        
-<span class="param-type">Boolean</span>
-
-
-
-    </dd>
-</dl>
-
-    
-
-
-
-        
-            
-
-    
-
     <h4 class="name" id="isSavable"><span class="type-signature"></span>isSavable<span class="signature">(name, platform<span class="signature-attributes">opt</span>)</span><span class="type-signature"> &rarr; {Boolean}</span></h4>
 
     
@@ -4454,8 +4206,8 @@ fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)或FTP首
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>名稱能否原樣存為本機資料夾內之單一項目。非Windows: 同isEntry; Windows另拒:
-反斜線(分隔字元)、冒號(磁碟代號, 如'q:s'解析到他磁碟; NTFS資料流)、尾端之點或空白(一般Win32程式會修剪而指向另一檔, 含'.. '、'...')、保留裝置名</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>名稱能否原樣存為本機資料夾內之單一項目(下載方向): 須為字串(列舉名稱恒為字串, isFileName另收有限數字)且通過wsemi isFileName之win32Strict判定</p>
+<p>各平台拒非單一名稱(空字串、'.'、'..'、含'/'、反斜線或NUL); Windows另拒冒號、&lt;&gt;&quot;|?*、控制字元、尾端之點或空白、保留裝置名(規則內容之擁有者為isFileName)</p></li></ul></dd>
     
 
     
@@ -7005,8 +6757,8 @@ fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於
     <dd class="tag-description"><ul class="dummy"><li><p>同步伺服器上指定資料夾內檔案至本機</p>
 <p>各檔依序以download下載(先寫入暫存區，完成才移至本機資料夾)，某檔失敗即reject，其後之檔不再下載，已下載者保留，失敗之檔維持舊檔
 fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於建立本機資料夾與送出任何指令之前reject(<code>ftpSyncToLocal: invalid fdRemote: ...</code>)；FTP另拒fdRemote首尾含空白者。
-伺服器回報之名稱(列舉結果)會組成本機路徑，故列舉完全部層(任何檔下載前)即逐一檢查：不是單一檔名或資料夾名(空字串、<code>.</code>、<code>..</code>、含<code>/</code>或NUL)，或落點不在fdLocal之內者，整次以固定訊息reject(<code>ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal</code>)，不寫入任何檔(fdLocal本身照舊先建立)；
-Windows另拒含反斜線或冒號、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9等，加副檔名者亦同)之名稱(同上訊息)，以及僅大小寫不同而落在同一本機檔之兩個遠端檔(<code>ftpSyncToLocal: invalid names from the server: must not differ only in letter case</code>)。levelLimit以下未列舉之層不影響。FTP回報之名稱含控制字元者(非上述情形)仍於送出含該名稱之指令前reject(操作名為<code>ftpDownload</code>或<code>ftpLs</code>)，見README之Path and argument safety。</p></li></ul></dd>
+伺服器回報之名稱(列舉結果)會組成本機路徑，故列舉完全部層(任何檔下載前)即逐一檢查：不是單一檔名或資料夾名(空字串、<code>.</code>、<code>..</code>、含<code>/</code>、反斜線或NUL)，或落點不在fdLocal之內者，整次以固定訊息reject(<code>ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal</code>)，不寫入任何檔(fdLocal本身照舊先建立)；
+Windows另拒含冒號、Windows檔名不允許之字元(&lt; &gt; &quot; | ? * 與控制字元U+0001～U+001F)、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9等，加副檔名者亦同)之名稱(同上訊息)，以及僅大小寫不同而落在同一本機檔之兩個遠端檔(<code>ftpSyncToLocal: invalid names from the server: must not differ only in letter case</code>)。名稱之判定為wsemi之isFileName(win32Strict)，落點之判定為wsemi之isPathInside。levelLimit以下未列舉之層不影響。非Windows時FTP回報之名稱含控制字元者仍於送出含該名稱之指令前reject(操作名為<code>ftpDownload</code>或<code>ftpLs</code>)，見README之Path and argument safety。</p></li></ul></dd>
     
 
     
@@ -9024,7 +8776,7 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Nov 29 2026 14:30:45 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sun Nov 29 2026 21:50:18 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
