@@ -88,3 +88,12 @@
 - **升相依本身之行為改變不在本庫 diff 內**:以「改前 `src`＋舊版 wsemi(`npm pack` 解到鏡像根之 `node_modules`)」對「改後 `src`＋新版」各跑同一探測,才看得出 `fsIsFolder`、`fsIsFile` 語意改變之可觀察影響(掛載點型連結、具名管道).掛載點型連結之探測,連結目標須放在**別的上層資料夾**:同一上層之目標第二道判定本不攔,新舊結果相同而誤以為沒改.清除時先以非遞迴 `rmdirSync` 拆連結.
 - **Edit 工具剪掉錨點尾端空白**:以 `//fold, ` 這類結尾含空白之錨點取代會吃掉該空白;錨點結尾用非空白字元.
 
+## 建構設定改經 `getOptReader`、`fdDownloadTemp` 比照寫入目標(2026-12-02,第 795 項)
+
+- **同一個鍵有三層讀取站時一併改**:`fdDownloadTemp` 於建構設定、`download`、`syncToLocal` 各讀一次;只改建構層會使 `download(..., { fdDownloadTemp: '' })` 仍靜默改用實例層級,與「寫入目標給了而無效即拒」不一致.嚴格鍵所在之入口依 V4 丙自動拒收非一般物件之 opt,故拒收範圍是「讀嚴格鍵之入口」(建構、`download`、`syncToLocal`),`syncToRemote` 與其餘入口不讀暫存區、不拒,以 `syncOptOf(opt, op)` 之第 2 參數區分(未給 `op` 者維持 `rd.read`).
+- **入口檢查與使用處檢測都用同一個嚴格函數**:`ftpDownload` 在建立本機資料夾前先查(`fdTempOfCall`),`downloadViaTemp` 於使用處再查一次;存取器於兩次讀取回不同值時,兩次都是已檢測之值,不會寫到無效路徑,代價是兩次讀取而非一次(不另傳遞入口之結果,免改 `downloadViaTemp` 之簽章與其單元測試).
+- **`rd.strict` 把 `null` 視為未給**:改前 `transportation: null` 為無效(lodash `get` 之預設值只補 `undefined`),換成 `rd.strict('transportation', 'FTP', …)` 即使 `null` 改取 `FTP`.首輪因任務書〈不得改變〉列「本輪未列之 opt 鍵之處置」,於 `rd.strict` 之外加 `rd.read(key) === null` 補回拒絕;最末輪主控裁定依 V5 改為未給,補拒已移除,`api-error-echo` 之 `null` 案改為「不拋錯」並新增 `api-transportation-default`(真實 `WFtp` 經假 FTP 伺服器,證 `null` 走 FTP 協定而非只「不拋錯」).教訓:「不拋錯」不證明取到正確之預設,預設值之案須以可觀察之協定行為(伺服器收到 USER/PASS、`pwd` 回傳形狀)斷言.
+- **讀取拋錯之存取器的處置因讀法而異**:`hostname`、`username`、`password`、`transportation`、`fdDownloadTemp` 以 `rd.strict` 拋該鍵之固定訊息(原先 lodash `get` 會把存取器之原錯誤原樣拋出,含其訊息);`port`、`timeLimit` 以 `rd.read` 得 `undefined` 而取預設(原先亦是原錯誤拋出).兩者皆屬訊息或處置改變,已列 README〈Breaking changes〉.
+- **以 `pwd` 往返作「此前之指令皆已到伺服器」之順序界線時,SFTP 之 `pwd` 會送 `REALPATH '.'`**:FTP 為 `PWD` 指令;斷言「拒絕時未送任何東西」須扣除界線自身(`test/lib/connTestKit.mjs` 之 `sentSince`).
+- **改完檔後用腳本核對換行,不靠 `grep -c $'\r$'`**:本輪一個測試檔於後續編輯後整檔變成 LF、另一檔有 3 行為 LF(`eslint --fix` 新產生之行),`grep -c` 於同一工作階段先後給出相反結果而不可靠;以 Node 逐行統計 CRLF／LF(`./tmp/ft795/eol.mjs`,不入庫)後以 Write 寫之腳本統一為 CRLF;原因(Edit 或 `--fix`)未釐清,只記觀察.
+

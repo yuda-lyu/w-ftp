@@ -2,13 +2,14 @@ import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
 import w from 'wsemi'
-import { prepareDirs, put, harness, resolved } from './lib/connTestKit.mjs'
+import { prepareDirs, put, harness, resolved, sentSince } from './lib/connTestKit.mjs'
 import { recorder, settleWithin } from './lib/dlTestKit.mjs'
 
 
 //同步之單次呼叫opt讀取(規則R-OPT-01): syncToLocal、syncToRemote於FTP與SFTP共4個呼叫點(CoreFTP、CoreSFTP), 真實WFtp經假伺服器, 不替身ftpLs/ftpDownload/ftpUpload
 //規格(跨套件規格輸入參數之檢測機制§4 V4丙、V11; wsemi 1.9.91 getOptReader):
 //  opt須為一般物件, 只讀其自有屬性; 給了而非一般物件(函數等)或不可讀(已撤銷之Proxy)者各鍵視為未給(取預設、不報錯);
+//  例外: syncToLocal之fdDownloadTemp為寫入目標(K3例外之嚴格鍵, 規則R-OPT-03), 故syncToLocal對非一般物件之opt拒收(invalid opt: must be a readable object), 先於建立本機資料夾與任何指令;
 //  某鍵讀取拋錯者該鍵視為未給、其餘鍵照常; 同步只取levelLimit、forceOverwriteWhenSync、fdDownloadTemp、onTrace, 不展開opt
 describe('api-sync-opt-read', function() {
 
@@ -40,11 +41,16 @@ describe('api-sync-opt-read', function() {
         let srv = proto === 'FTP' ? await h.ftpServer({ fdRoot: c.fdSrv }) : await h.sftpServer({ fdRoot: c.fdSrv })
         let ftp = h.client(proto, srv.port, { timeLimit: TL, fdDownloadTemp: c.fdTemp })
         await resolved(ftp.conn(), 'conn')
+        await resolved(ftp.pwd(), 'pwd(完成登入)')
+        let wire = () => proto === 'FTP' ? srv.cmds.length : srv.reqs.length //伺服器累計收到之指令(FTP)或請求(SFTP)數
+        let n0 = wire()
         let opt = makeOpt(fdOptTemp)
         let r = await settleWithin(Promise.resolve().then(() => {
             return fn === 'syncToLocal' ? ftp.syncToLocal('.', c.fdLocal, null, opt) : ftp.syncToRemote(c.fdLocal, '.', null, opt)
         }), 15000)
-        return { r, c, fdOptTemp }
+        await settleWithin(ftp.pwd(), 4000) //同一控制連線上之往返作為順序界線(FTP之pwd送出PWD; SFTP之pwd不送請求): 此前送出之指令此時必已到達伺服器
+        let sent = sentSince(proto, srv, n0).length //同步期間送出之指令或請求數(扣除上述界線之pwd)
+        return { r, c, fdOptTemp, srv, sent }
     }
 
     //deep, 第2層之檔是否已同步至目的端
@@ -81,21 +87,34 @@ describe('api-sync-opt-read', function() {
                 assert.strict.ok(fs.existsSync(a.fdOptTemp), '一般物件: opt.fdDownloadTemp須被採用')
             }
 
-            //V4丙: 函數型opt(帶同一組鍵)各鍵視為未給
+            //V4丙: 函數型opt(帶同一組鍵): syncToRemote各鍵視為未給; syncToLocal因fdDownloadTemp為寫入目標之嚴格鍵而拒收(規則R-OPT-03), 先於建立本機資料夾與任何指令
             let recB = recorder()
             let b = await runSync(proto, fn, `${tag}-fn`, (fdOptTemp) => Object.assign(() => {}, { levelLimit: 1, onTrace: recB.onTrace, fdDownloadTemp: fdOptTemp }))
-            assert.strict.ok(outcome(b.r) === 'resolve num=2', `函數型opt: 各鍵須視為未給而不限層數(實際${outcome(b.r)})`)
-            assert.strict.ok(deep(fn, b.c), '函數型opt: 第2層須同步')
+            if (toLocal) {
+                assert.strict.ok(outcome(b.r) === 'reject' && b.r.err === 'ftpSyncToLocal: invalid opt: must be a readable object', `函數型opt: 須拒收(實際${outcome(b.r)})`)
+                assert.strict.ok(!deep(fn, b.c), '函數型opt拒收: 不得同步任何檔')
+                assert.strict.ok(b.sent === 0, '函數型opt拒收: 不得向伺服器送出任何指令或請求')
+            }
+            else {
+                assert.strict.ok(outcome(b.r) === 'resolve num=2', `函數型opt: 各鍵須視為未給而不限層數(實際${outcome(b.r)})`)
+                assert.strict.ok(deep(fn, b.c), '函數型opt: 第2層須同步')
+            }
             assert.strict.ok(recB.evs.length === 0, '函數型opt: 其onTrace不得被呼叫')
             assert.strict.ok(!fs.existsSync(b.fdOptTemp), '函數型opt: 其fdDownloadTemp不得採用')
 
-            //V4丙: 不可讀之opt(已撤銷之Proxy)各鍵視為未給, 不拒絕
+            //V4丙: 不可讀之opt(已撤銷之Proxy): syncToRemote各鍵視為未給, 不拒絕; syncToLocal拒收
             let c = await runSync(proto, fn, `${tag}-revoked`, () => {
                 let p = Proxy.revocable({ levelLimit: 1 }, {})
                 p.revoke()
                 return p.proxy
             })
-            assert.strict.ok(outcome(c.r) === 'resolve num=2', `已撤銷之Proxy: 須視為未給而照預設同步(實際${outcome(c.r)})`)
+            if (toLocal) {
+                assert.strict.ok(outcome(c.r) === 'reject' && c.r.err === 'ftpSyncToLocal: invalid opt: must be a readable object', `已撤銷之Proxy: 須拒收(實際${outcome(c.r)})`)
+                assert.strict.ok(c.sent === 0, '已撤銷之Proxy拒收: 不得向伺服器送出任何指令或請求')
+            }
+            else {
+                assert.strict.ok(outcome(c.r) === 'resolve num=2', `已撤銷之Proxy: 須視為未給而照預設同步(實際${outcome(c.r)})`)
+            }
 
             //V11、K3: 某鍵讀取拋錯者該鍵視為未給, 其餘鍵照常
             let recD = recorder()

@@ -1,6 +1,6 @@
 {
   "name": "w-ftp",
-  "version": "1.0.92",
+  "version": "1.0.93",
   "main": "dist/w-ftp.umd.js",
   "dependencies": {
     "dayjs": "^1.11.21",

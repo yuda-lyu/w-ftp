@@ -8,6 +8,7 @@ import isfun from 'wsemi/src/isfun.mjs'
 import delay from 'wsemi/src/delay.mjs'
 import getTrace from 'wsemi/src/getTrace.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
 
 
 //fdTempDefault, 下載暫存區之預設資料夾(相對於建構WFtp時之cwd)
@@ -65,31 +66,82 @@ function traceOf(optCall) {
 }
 
 
-//syncOptOf, 取同步(syncToLocal、syncToRemote)之單次呼叫opt中本套件使用之鍵(levelLimit、forceOverwriteWhenSync、fdDownloadTemp、onTrace)之原值, 回傳新物件(不展開opt, 其他鍵不轉交);
-//  opt之讀取一律經wsemi getOptReader(規則R-OPT-01): opt非一般物件、不可讀或某鍵讀取拋錯者該鍵為undefined(視為未給), 各鍵之檢測由同步函數與download負責
-function syncOptOf(opt) {
-    let rd = getOptReader('w-ftp sync', opt)
-    return {
-        levelLimit: rd.read('levelLimit'),
-        forceOverwriteWhenSync: rd.read('forceOverwriteWhenSync'),
-        fdDownloadTemp: rd.read('fdDownloadTemp'),
-        onTrace: rd.read('onTrace'),
+//descFdTemp, opt.fdDownloadTemp之種類描述(拒絕訊息用, 程式常數)
+let descFdTemp = 'a non-empty string without a NUL character'
+
+
+//isFdTemp, opt.fdDownloadTemp是否有效: 非空字串且不含NUL(判定交wsemi chkPath, 與fs系函數之路徑檢查同一判定)
+function isFdTemp(v) {
+    return chkPath(v, 'opt.fdDownloadTemp') === ''
+}
+
+
+/**
+ * 讀取opt.fdDownloadTemp(下載暫存區資料夾), 為寫入目標(本套件於其中建立暫存檔並清除崩潰殘留), 規則R-OPT-03: 未給(undefined、null)用def, 給了而無效(非字串、空字串、包裝物件、含NUL、讀取拋錯)即拒絕, 不改用def;
+ * 讀取經呼叫端提供之wsemi getOptReader之rd.strict(只讀一般物件之自有屬性、每鍵只取一次), opt非一般物件或不可讀者拋'invalid opt: must be a readable object'
+ *
+ * @param {Function} rd 輸入wsemi getOptReader回傳之讀取函數
+ * @param {String} def 輸入預設資料夾字串(已為絕對路徑或相對路徑皆可)
+ * @returns {String} 回傳資料夾絕對路徑字串(相對於當下cwd), 無效拋Error(訊息為固定詞彙, 不含輸入值)
+ */
+function readFdTemp(rd, def) {
+    let v = rd.strict('fdDownloadTemp', undefined, isFdTemp, descFdTemp)
+    return path.resolve(v === undefined ? def : v)
+}
+
+
+//chkFdTemp, 以rd.strict嚴格讀取opt.fdDownloadTemp(單次呼叫), 不拋錯: 回傳{ msg, v }, msg為''代表有效(v為通過檢測之原值, 未給為undefined),
+//  否則msg為`<op>: <固定詞彙>`(`invalid opt.fdDownloadTemp: must be ...`或`invalid opt: must be a readable object`, 皆來自wsemi之程式常數訊息, 不含輸入值)
+function chkFdTemp(rd, op) {
+    try {
+        return { msg: '', v: rd.strict('fdDownloadTemp', undefined, isFdTemp, descFdTemp) }
+    }
+    catch (err) {
+        let msg = err.message
+        return { msg: `${op}: ${msg}`, v: undefined }
     }
 }
 
 
 /**
- * 解析下載暫存區資料夾, 為opt類參數: 不含NUL字元之非空字串才採用並轉絕對路徑(相對於當下cwd), 其餘(undefined、null、''、非字串、包裝物件、含NUL)視為未給而用def
+ * 讀取單次呼叫opt之下載暫存區(download), 單次優先, 未給用實例層級fdInst; 規則R-OPT-03
  *
- * @param {*} v 輸入原值
- * @param {String} def 輸入預設資料夾字串(已為絕對路徑或相對路徑皆可)
- * @returns {String} 回傳資料夾絕對路徑字串
+ * 不拋錯而回傳結果物件: msg為''代表有效, 否則為`<op>: <固定詞彙>`(`invalid opt.fdDownloadTemp: ...`或`invalid opt: must be a readable object`), 不含輸入值; fd為有效時之絕對路徑
+ *
+ * @param {*} optCall 輸入單次呼叫之opt
+ * @param {String} fdInst 輸入實例層級之暫存區資料夾絕對路徑字串
+ * @param {String} op 輸入操作名稱字串, 供固定訊息使用
+ * @returns {Object} 回傳{ msg, fd }
  */
-function resolveFdTemp(v, def) {
-    if (isestr(v) && v.indexOf('\0') < 0) {
-        return path.resolve(v)
+function fdTempOfCall(optCall, fdInst, op) {
+    let r = chkFdTemp(getOptReader('w-ftp download', optCall), op)
+    if (r.msg !== '') {
+        return { msg: r.msg, fd: '' }
     }
-    return path.resolve(def)
+    return { msg: '', fd: path.resolve(r.v === undefined ? fdInst : r.v) }
+}
+
+
+//syncOptOf, 取同步(syncToLocal、syncToRemote)之單次呼叫opt中本套件使用之鍵(levelLimit、forceOverwriteWhenSync、fdDownloadTemp、onTrace)之原值, 回傳新物件(不展開opt, 其他鍵不轉交);
+//  opt之讀取一律經wsemi getOptReader(規則R-OPT-01): opt非一般物件、不可讀或某鍵讀取拋錯者該鍵為undefined(視為未給), 各鍵之檢測由同步函數與download負責;
+//  op為字串時(syncToLocal, 傳入操作名稱)fdDownloadTemp為寫入目標, 另依規則R-OPT-03以同一讀取器嚴格讀取: 給了而無效(含opt非一般物件)即以固定訊息`<op>: ...`拋出(字串, 先於建立本機資料夾與列舉), 有效者原值轉交(各檔之download再檢測);
+//  未給op(syncToRemote)不使用暫存區, 依舊視為未給
+function syncOptOf(opt, op = null) {
+    let rd = getOptReader('w-ftp sync', opt)
+    let fdDownloadTemp = rd.read('fdDownloadTemp')
+    if (typeof op === 'string') {
+        let r = chkFdTemp(rd, op)
+        if (r.msg !== '') {
+            throw r.msg
+        }
+        fdDownloadTemp = r.v
+    }
+    return {
+        levelLimit: rd.read('levelLimit'),
+        forceOverwriteWhenSync: rd.read('forceOverwriteWhenSync'),
+        fdDownloadTemp,
+        onTrace: rd.read('onTrace'),
+    }
 }
 
 
@@ -335,8 +387,13 @@ async function downloadViaTemp(o) {
     //trace, opt.onTrace非函數或讀取拋錯時為null
     let trace = traceOf(optCall)
 
-    //fdTemp, 單次呼叫之opt.fdDownloadTemp優先, 否則用實例層級
-    let fdTemp = resolveFdTemp(getOptReader('w-ftp downloadViaTemp', optCall).read('fdDownloadTemp'), fdTempInst)
+    //fdTemp, 單次呼叫之opt.fdDownloadTemp優先, 否則用實例層級; 為寫入目標, 給了而無效即拒(規則R-OPT-03, 先於任何寫入; 呼叫端入口已先檢查, 此為使用處之檢測, 其後只用此值)
+    let tmp = fdTempOfCall(optCall, fdTempInst, 'ftpDownload')
+    if (tmp.msg !== '') {
+        pm.reject(tmp.msg)
+        return pm
+    }
+    let fdTemp = tmp.fd
 
     //fpLocalAbs, 於任何await前固定絕對路徑, 避免等待期間cwd被改動
     let fpLocalAbs = path.resolve(fpLocal)
@@ -486,7 +543,8 @@ async function downloadViaTemp(o) {
 
 
 downloadViaTemp.fdTempDefault = fdTempDefault
-downloadViaTemp.resolveFdTemp = resolveFdTemp
+downloadViaTemp.readFdTemp = readFdTemp
+downloadViaTemp.fdTempOfCall = fdTempOfCall
 downloadViaTemp.withTimeLimit = withTimeLimit
 //以下供上傳流程(uploadViaTemp)共用: 單次opt之onTrace讀取、暫存名基底截短、計時器上限
 downloadViaTemp.traceOf = traceOf

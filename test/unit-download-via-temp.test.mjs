@@ -104,14 +104,146 @@ describe('unit-download-via-temp', function() {
         w.fsDeleteFolder(fdBase)
     })
 
-    describe('resolveFdTemp', function() {
+    describe('readFdTemp、fdTempOfCall(opt.fdDownloadTemp為寫入目標, 規則R-OPT-03)', function() {
 
-        it('不含NUL之非空字串轉絕對路徑; 其餘(undefined、null、空字串、非字串、包裝物件、含NUL)改用預設', function() {
-            let def = './def-dir'
-            assert.strict.deepEqual(downloadViaTemp.resolveFdTemp('./a/b', def), path.resolve('./a/b'))
+        //規格(跨套件規格輸入參數之檢測機制§4 V4丙、§11〈寫入或刪除目標之路徑opt比照〉, 主控2026-11-30定): 寫入目標之路徑opt, 給了而無效(非字串、空字串、含NUL等)即拒絕(固定訊息、不回顯), undefined與null視為未給而用預設
+        let def = './def-dir'
+        let msgFd = 'invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character'
+        let msgOpt = 'invalid opt: must be a readable object'
+
+        //bads, 給了而無效之值(含各種非字串、包裝物件、含NUL之字串、不可讀之值之外之函數與symbol)
+        let bads = () => [
+            ['空字串', ''], ['0', 0], ['false', false], ['123', 123], ['空陣列', []], ['空物件', {}], ['字串陣列', ['x']],
+            ['包裝物件', new String('x')], // eslint-disable-line no-new-wrappers
+            ['含NUL', 'a\0b'], ['僅NUL', '\0'], ['函數', () => {}], ['symbol', Symbol('s')], ['bigint', 10n],
+        ]
+
+        //nonPlains, 非一般物件之opt(12種: 函數、陣列、類別實例、Map、自訂原型之物件、數字、字串、布林、bigint、symbol、已撤銷之Proxy、getPrototypeOf陷阱拋錯之Proxy)
+        let nonPlains = () => {
+            let pRevoked = Proxy.revocable({}, {})
+            pRevoked.revoke()
+            let Cls = class {}
+            let pTrap = new Proxy({}, {
+                getPrototypeOf: () => {
+                    throw new Error('proto denied')
+                }
+            })
+            return [
+                ['函數', () => {}], ['陣列', []], ['類別實例', new Cls()], ['Map', new Map()], ['自訂原型之物件', Object.create({ x: 1 })],
+                ['數字', 123], ['字串', 'abc'], ['布林', true], ['bigint', 10n], ['symbol', Symbol('s')],
+                ['已撤銷之Proxy', pRevoked.proxy], ['getPrototypeOf陷阱拋錯之Proxy', pTrap],
+            ]
+        }
+
+        //getReader, 以opt建立wsemi讀取器(與src同一入口)
+        let getReader = (opt) => w.getOptReader('unit', opt)
+
+        it('readFdTemp: 不含NUL之非空字串轉絕對路徑; undefined與null(含鍵不存在)用預設; 預設為./_wftpDownloadTemp', function() {
+            assert.strict.deepEqual(downloadViaTemp.readFdTemp(getReader({ fdDownloadTemp: './a/b' }), def), path.resolve('./a/b'))
             assert.strict.deepEqual(downloadViaTemp.fdTempDefault, './_wftpDownloadTemp') //規格(主控裁定1): 預設為cwd相對之./_wftpDownloadTemp
-            for (let v of [undefined, null, '', 0, false, 123, [], {}, ['x'], new String('x'), 'a\0b']) { // eslint-disable-line no-new-wrappers
-                assert.strict.ok(downloadViaTemp.resolveFdTemp(v, def) === path.resolve(def), `輸入[${typeof v}]須改用預設`)
+            for (let o of [{}, { fdDownloadTemp: undefined }, { fdDownloadTemp: null }, undefined, null]) {
+                assert.strict.ok(downloadViaTemp.readFdTemp(getReader(o), def) === path.resolve(def), `輸入${JSON.stringify(o)}須用預設`)
+            }
+        })
+
+        it('readFdTemp: 給了而無效(空字串、非字串、包裝物件、含NUL等)即拋固定訊息, 不改用預設, 訊息不含傳入值', function() {
+            for (let [label, v] of bads()) {
+                let msg = null
+                try {
+                    downloadViaTemp.readFdTemp(getReader({ fdDownloadTemp: v }), def)
+                }
+                catch (err) {
+                    msg = err.message
+                }
+                assert.strict.ok(msg === msgFd, `輸入[${label}]須拋固定訊息`)
+            }
+            let msg2 = null
+            try {
+                downloadViaTemp.readFdTemp(getReader({ fdDownloadTemp: 'secret-value\0x' }), def)
+            }
+            catch (err) {
+                msg2 = err.message
+            }
+            assert.strict.ok(msg2 === msgFd && !msg2.includes('secret'), '訊息不得回顯傳入值')
+        })
+
+        it('readFdTemp: 鍵讀取拋錯(存取器)與opt非一般物件(函數、陣列、類別實例、Map、原始值、已撤銷之Proxy)即拒', function() {
+            let o = {}
+            Object.defineProperty(o, 'fdDownloadTemp', {
+                enumerable: true,
+                get: () => {
+                    throw new Error('read denied')
+                }
+            })
+            let msg = null
+            try {
+                downloadViaTemp.readFdTemp(getReader(o), def)
+            }
+            catch (err) {
+                msg = err.message
+            }
+            assert.strict.ok(msg === msgFd, '鍵讀取拋錯須拋固定訊息(不洩漏原錯誤)')
+            for (let [label, v] of nonPlains()) {
+                let msg2 = null
+                try {
+                    downloadViaTemp.readFdTemp(getReader(v), def)
+                }
+                catch (err) {
+                    msg2 = err.message
+                }
+                assert.strict.ok(msg2 === msgOpt, `opt為${label}須拋${msgOpt}`)
+            }
+        })
+
+        it('fdTempOfCall: 單次優先, 未給用實例層級; 無效回{ msg, fd: \'\' }(msg為`<op>: <固定詞彙>`), 不拋錯; opt非一般物件回msg', function() {
+            let fdInst = path.resolve('./inst-dir')
+            let r = downloadViaTemp.fdTempOfCall({ fdDownloadTemp: './call-dir' }, fdInst, 'ftpDownload')
+            assert.strict.deepEqual(r, { msg: '', fd: path.resolve('./call-dir') })
+            for (let o of [undefined, null, {}, { fdDownloadTemp: null }, { fdDownloadTemp: undefined }]) {
+                assert.strict.deepEqual(downloadViaTemp.fdTempOfCall(o, fdInst, 'ftpDownload'), { msg: '', fd: fdInst })
+            }
+            for (let [label, v] of bads()) {
+                assert.strict.deepEqual(downloadViaTemp.fdTempOfCall({ fdDownloadTemp: v }, fdInst, 'ftpDownload'), { msg: `ftpDownload: ${msgFd}`, fd: '' }, `輸入[${label}]`)
+            }
+            for (let [label, v] of nonPlains()) {
+                assert.strict.deepEqual(downloadViaTemp.fdTempOfCall(v, fdInst, 'ftpDownload'), { msg: `ftpDownload: ${msgOpt}`, fd: '' }, `opt為${label}`)
+            }
+            //一般物件(含原型為null者、Proxy包裝者)照常
+            for (let o of [Object.assign(Object.create(null), { fdDownloadTemp: './p-dir' }), new Proxy({ fdDownloadTemp: './p-dir' }, {})]) {
+                assert.strict.deepEqual(downloadViaTemp.fdTempOfCall(o, fdInst, 'ftpDownload'), { msg: '', fd: path.resolve('./p-dir') })
+            }
+        })
+
+        it('syncOptOf: 未給op(syncToRemote)不使用暫存區, 非一般物件之opt各鍵視為未給; 給op(syncToLocal)則fdDownloadTemp給了而無效(含opt非一般物件)拋`<op>: 固定詞彙`字串, 有效者原值轉交', function() {
+            let bad = (f) => {
+                let r = null
+                try {
+                    f()
+                }
+                catch (err) {
+                    r = err
+                }
+                return r
+            }
+            //未給op: 不拒絕
+            assert.strict.deepEqual(downloadViaTemp.syncOptOf({ fdDownloadTemp: '', levelLimit: 2 }), { levelLimit: 2, forceOverwriteWhenSync: undefined, fdDownloadTemp: '', onTrace: undefined })
+            assert.strict.deepEqual(downloadViaTemp.syncOptOf(() => {}), { levelLimit: undefined, forceOverwriteWhenSync: undefined, fdDownloadTemp: undefined, onTrace: undefined })
+            //給op: 有效或未給
+            assert.strict.deepEqual(downloadViaTemp.syncOptOf({ fdDownloadTemp: './a', levelLimit: 2 }, 'ftpSyncToLocal'), { levelLimit: 2, forceOverwriteWhenSync: undefined, fdDownloadTemp: './a', onTrace: undefined })
+            for (let o of [undefined, null, {}, { fdDownloadTemp: null }]) {
+                assert.strict.deepEqual(downloadViaTemp.syncOptOf(o, 'ftpSyncToLocal').fdDownloadTemp, undefined)
+            }
+            //給op: 無效
+            for (let [label, v] of bads()) {
+                assert.strict.ok(bad(() => downloadViaTemp.syncOptOf({ fdDownloadTemp: v }, 'ftpSyncToLocal')) === `ftpSyncToLocal: ${msgFd}`, `輸入[${label}]須拋字串`)
+            }
+            for (let [label, v] of nonPlains()) {
+                assert.strict.ok(bad(() => downloadViaTemp.syncOptOf(v, 'ftpSyncToLocal')) === `ftpSyncToLocal: ${msgOpt}`, `opt為${label}`)
+                assert.strict.deepEqual(downloadViaTemp.syncOptOf(v), { levelLimit: undefined, forceOverwriteWhenSync: undefined, fdDownloadTemp: undefined, onTrace: undefined }, `未給op時opt為${label}各鍵視為未給`)
+            }
+            //一般物件(含原型為null者、Proxy包裝者)照常
+            for (let o of [Object.assign(Object.create(null), { fdDownloadTemp: './p-dir', levelLimit: 2 }), new Proxy({ fdDownloadTemp: './p-dir', levelLimit: 2 }, {})]) {
+                assert.strict.deepEqual(downloadViaTemp.syncOptOf(o, 'ftpSyncToLocal'), { levelLimit: 2, forceOverwriteWhenSync: undefined, fdDownloadTemp: './p-dir', onTrace: undefined })
             }
         })
 
@@ -158,20 +290,22 @@ describe('unit-download-via-temp', function() {
             assertFile(fp, buf, '目標須為新內容')
         })
 
-        it('opt.fdDownloadTemp讀取拋錯(其餘鍵正常): 視為未給而用實例暫存區, onTrace事件照常送出', async function() {
+        it('opt.fdDownloadTemp讀取拋錯(其餘鍵正常): 為寫入目標, 即拒(固定訊息、不回顯原錯誤), 先於任何寫入, 不呼叫傳輸函數, 不送事件, 舊檔不動(規則R-OPT-03)', async function() {
             let fp = prepOut('o2')
             let rec = recorder()
             let seen = {}
             let r = await settleWithin(run(fp, transferSeen(seen), { optCall: optThrow({ onTrace: rec.onTrace }, ['fdDownloadTemp']) }), 5000)
-            assert.strict.ok(r.ok && r.value === 'ok', '單一鍵讀取拋錯不得使下載失敗')
-            assert.strict.ok(seen.fd === path.resolve(fdTemp), '須用實例層級暫存區')
-            assert.strict.deepEqual(rec.evs.map((e) => e.type), ['sweep', 'temp', 'transfer', 'verify', 'move'])
-            assertFile(fp, buf, '目標須為新內容')
+            assert.strict.ok(r.settled && !r.ok, '單一鍵讀取拋錯須拒絕')
+            assert.strict.deepEqual(r.err, 'ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character') //規格: 寫入目標之路徑opt給了而無效即拒(輸入參數之檢測機制§11), 訊息不含原錯誤
+            assert.strict.ok(seen.fd === undefined, '不得呼叫傳輸函數')
+            assert.strict.deepEqual(rec.evs, [], '拒絕時不得送事件(未進入暫存區流程)')
+            assert.strict.deepEqual(listDir(fdTemp), [], '不得於實例暫存區寫入任何項目')
+            assertFile(fp, OLD, '舊檔不動')
         })
 
-        it('opt非物件非函數(undefined、null、數字、字串、布林、bigint、symbol): 各鍵視為未給, 用實例暫存區, 不送事件, 不拋錯', async function() {
+        it('opt非物件非函數: undefined、null視為未給(用實例暫存區); 數字、字串、布林、bigint、symbol為非一般物件, 因fdDownloadTemp為嚴格鍵而拒絕(invalid opt: must be a readable object), 先於任何寫入', async function() {
             let n = 0
-            for (let v of [undefined, null, 0, 123, 'abc', true, 10n, Symbol('s')]) {
+            for (let v of [undefined, null]) {
                 let fp = prepOut(`o3-${n++}`)
                 let seen = {}
                 let r = await settleWithin(run(fp, transferSeen(seen), { optCall: v }), 5000)
@@ -179,10 +313,20 @@ describe('unit-download-via-temp', function() {
                 assert.strict.ok(seen.fd === path.resolve(fdTemp), `輸入[${typeof v}]須用實例層級暫存區`)
                 assertFile(fp, buf, '目標須為新內容')
             }
+            for (let v of [0, 123, 'abc', '', true, false, 10n, Symbol('s')]) {
+                let fp = prepOut(`o3-${n++}`)
+                let seen = {}
+                let r = await settleWithin(run(fp, transferSeen(seen), { optCall: v }), 5000)
+                assert.strict.ok(r.settled && !r.ok, `輸入[${typeof v}]須拒絕`)
+                assert.strict.deepEqual(r.err, 'ftpDownload: invalid opt: must be a readable object') //規格(§4 V4丙): 有嚴格鍵之入口對非一般物件之opt拒收
+                assert.strict.ok(seen.fd === undefined, `輸入[${typeof v}]不得呼叫傳輸函數`)
+                assertFile(fp, OLD, '舊檔不動')
+            }
+            assert.strict.deepEqual(listDir(fdTemp), [], '不得於實例暫存區寫入任何項目')
         })
 
-        it('opt非一般物件(帶fdDownloadTemp與onTrace之函數、陣列、類別實例、Map、自訂原型之物件)或不可讀(已撤銷之Proxy): 各鍵視為未給(V4丙), 用實例暫存區, 不送事件, 不拋錯', async function() {
-            //規格(跨套件規格輸入參數之檢測機制§4 V4, 使用者2026-11-30裁示丙; wsemi 1.9.91 getOptReader): opt須為一般物件(原型為Object.prototype或null), 給了而非一般物件或判型即拋錯時一般之鍵全部視為未給, 取預設, 不報錯
+        it('opt非一般物件(帶fdDownloadTemp與onTrace之函數、陣列、類別實例、Map、自訂原型之物件)或不可讀(已撤銷之Proxy): 因fdDownloadTemp為寫入目標之嚴格鍵而拒絕(V4丙), 不採用其任一鍵、不送事件、不寫入; 一般物件(含原型為null)照常採用', async function() {
+            //規格(跨套件規格輸入參數之檢測機制§4 V4, 使用者2026-11-30裁示丙; wsemi 1.9.91 getOptReader): opt須為一般物件(原型為Object.prototype或null), K3例外之嚴格鍵所在之入口對非一般物件之opt拒收`invalid opt: must be a readable object`
             let fdOpt = fdOptOf('o4')
             let rec = recorder()
             let keys = { fdDownloadTemp: fdOpt, onTrace: rec.onTrace }
@@ -206,12 +350,14 @@ describe('unit-download-via-temp', function() {
                 let fp = prepOut(`o4-${n++}`)
                 let seen = {}
                 let r = await settleWithin(run(fp, transferSeen(seen), { optCall }), 5000)
-                assert.strict.ok(r.ok && r.value === 'ok', `opt為${label}不得使下載失敗`)
-                assert.strict.ok(seen.fd === path.resolve(fdTemp), `opt為${label}: 其fdDownloadTemp不得採用, 須用實例層級暫存區`)
-                assertFile(fp, buf, '目標須為新內容')
+                assert.strict.ok(r.settled && !r.ok, `opt為${label}須拒絕`)
+                assert.strict.deepEqual(r.err, 'ftpDownload: invalid opt: must be a readable object', `opt為${label}`)
+                assert.strict.ok(seen.fd === undefined, `opt為${label}不得呼叫傳輸函數`)
+                assertFile(fp, OLD, '舊檔不動')
             }
             assert.strict.ok(rec.evs.length === 0, 'opt非一般物件時其onTrace不得被呼叫')
             assert.strict.deepEqual(listDir(fdOpt), [])
+            assert.strict.deepEqual(listDir(fdTemp), [], '不得於實例暫存區寫入任何項目')
             //對照: 同一組鍵放在一般物件(含原型為null者)時照常採用(證明上列之不採用來自opt之種類而非鍵值)
             for (let optCall of [{ ...keys }, Object.assign(Object.create(null), keys)]) {
                 let fp = prepOut(`o4-${n++}`)
@@ -307,12 +453,15 @@ describe('unit-download-via-temp', function() {
             //接線: downloadViaTemp匯入並使用wsemi getOptReader
             let srcDl = fs.readFileSync('./src/downloadViaTemp.mjs', 'utf8')
             assert.strict.ok(/import getOptReader from 'wsemi\/src\/getOptReader\.mjs'/.test(srcDl), 'downloadViaTemp須匯入wsemi getOptReader')
-            assert.strict.ok((srcDl.match(/getOptReader\('w-ftp downloadViaTemp', \w+\)/g) || []).length >= 2, 'onTrace與fdDownloadTemp皆須經getOptReader讀取')
+            assert.strict.ok((srcDl.match(/getOptReader\('w-ftp downloadViaTemp', \w+\)/g) || []).length === 1, 'onTrace須經getOptReader讀取(traceOf)')
+            assert.strict.ok((srcDl.match(/getOptReader\('w-ftp download', optCall\)/g) || []).length === 1, 'fdDownloadTemp須經getOptReader讀取(fdTempOfCall, 單次呼叫)')
             assert.strict.ok((srcDl.match(/getOptReader\('w-ftp sync', opt\)/g) || []).length === 1, '同步之opt須經getOptReader讀取(syncOptOf)')
-            //接線: 兩協定之syncToLocal、syncToRemote以syncOptOf取opt之鍵, 不展開opt(各檔數釘住; 行為另由api-sync-opt-read逐站驗證)
+            assert.strict.ok(!/resolveFdTemp/.test(srcDl), '不得保留舊之寬鬆解析函數resolveFdTemp(原則14不留相容)')
+            //接線: 兩協定之syncToLocal、syncToRemote以syncOptOf取opt之鍵, 不展開opt(各檔數釘住; 行為另由api-sync-opt-read逐站驗證); syncToLocal給操作名稱使fdDownloadTemp嚴格讀取(規則R-OPT-03)
             for (let f of ['CoreFTP.mjs', 'CoreSFTP.mjs']) {
                 let s = fs.readFileSync(`./src/${f}`, 'utf8')
-                assert.strict.ok((s.match(/\{ \.\.\.downloadViaTemp\.syncOptOf\(opt\), ftpLs, ftp(?:Download|Upload)\b/g) || []).length === 2, `${f}之syncToLocal與syncToRemote須以syncOptOf取opt之鍵`)
+                assert.strict.ok((s.match(/\{ \.\.\.downloadViaTemp\.syncOptOf\(opt, 'ftpSyncToLocal'\), ftpLs, ftpDownload\b/g) || []).length === 1, `${f}之syncToLocal須以syncOptOf(opt, 'ftpSyncToLocal')取opt之鍵`)
+                assert.strict.ok((s.match(/\{ \.\.\.downloadViaTemp\.syncOptOf\(opt\), ftpLs, ftpUpload\b/g) || []).length === 1, `${f}之syncToRemote須以syncOptOf(opt)取opt之鍵`)
                 assert.strict.ok((s.match(/\.\.\.opt\b/g) || []).length === 0, `${f}不得展開opt`)
             }
         })

@@ -51,8 +51,14 @@ describe('api-error-echo', function() {
         }
 
         it('opt.transportation非FTP或SFTP時拋固定訊息, 不回顯值', function() {
-            for (let v of [SECRET, objSecret(), 'ftp', '', null]) {
+            for (let v of [SECRET, objSecret(), 'ftp', '']) {
                 assert.strict.deepEqual(thrown({ ...base('FTP'), transportation: v }), { name: 'Error', message: `invalid opt.transportation: must be one of 'FTP', 'SFTP'` })
+            }
+        })
+
+        it('opt.transportation為undefined或null視為未給(規格V5), 不拋錯', function() {
+            for (let v of [undefined, null]) {
+                assert.strict.deepEqual(thrown({ ...base('FTP'), transportation: v }), { name: 'none', message: 'constructed' })
             }
         })
 

@@ -7,7 +7,6 @@ import each from 'lodash-es/each.js'
 import size from 'lodash-es/size.js'
 import genPm from 'wsemi/src/genPm.mjs'
 import cint from 'wsemi/src/cint.mjs'
-import ispint from 'wsemi/src/ispint.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
@@ -29,48 +28,14 @@ import downloadViaTemp from './downloadViaTemp.mjs'
 import uploadViaTemp from './uploadViaTemp.mjs'
 import connKeeper from './connKeeper.mjs'
 import chkRemoteArg from './chkRemoteArg.mjs'
+import readConnOpt from './readConnOpt.mjs'
 
 
 function CoreFTP(opt = {}) {
 
-    //hostname, 以下設定無效時之訊息為固定詞彙, 不回顯傳入值
-    let hostname = get(opt, 'hostname')
-    if (!isestr(hostname)) {
-        throw new Error(`invalid opt.hostname: must be a non-empty string`)
-    }
-
-    //port
-    let port = get(opt, 'port')
-    if (!ispint(port)) {
-        // throw new Error(`port[${port}] is not a positive integer`)
-        port = 21
-    }
-    port = cint(port)
-
-    //username
-    let username = get(opt, 'username')
-    if (!isestr(username)) {
-        throw new Error(`invalid opt.username: must be a non-empty string`)
-    }
-
-    //password
-    let password = get(opt, 'password')
-    if (!isestr(password)) {
-        throw new Error(`invalid opt.password: must be a non-empty string`)
-    }
-
-    //timeLimit
-    let timeLimit = get(opt, 'timeLimit')
-    if (!isnum(timeLimit)) {
-        timeLimit = 1 * 60 * 1000 //1min, 預設60000毫秒; 下載與上傳自傳輸開始起計此時間, 大檔須自行給較大值
-    }
-    timeLimit = cint(timeLimit)
-    if (!(timeLimit > 0)) {
-        timeLimit = 1 * 60 * 1000 //0與負數視為未給(setTimeout會把它當作1毫秒而使操作立即逾時), 改用預設
-    }
-
-    //fdDownloadTemp, 實例層級之下載暫存區, 非空字串才採用, 否則用預設, 於建構時轉絕對路徑
-    let fdDownloadTemp = downloadViaTemp.resolveFdTemp(get(opt, 'fdDownloadTemp'), downloadViaTemp.fdTempDefault)
+    //hostname, port, username, password, timeLimit, fdDownloadTemp, 建構設定經wsemi getOptReader讀取(單一擁有者readConnOpt, 規則R-OPT-02、R-OPT-03):
+    //  hostname、username、password、fdDownloadTemp為嚴格鍵(無效即拋錯, opt非一般物件拋'invalid opt: must be a readable object'), 訊息為固定詞彙, 不回顯傳入值; port、timeLimit無效時改用預設
+    let { hostname, port, username, password, timeLimit, fdDownloadTemp } = readConnOpt(opt, 21)
 
 
     //cwds, 使用者以cwd成功切換過之路徑(依序), 重新連線時重放, 使其後相對路徑指向同一資料夾
@@ -667,6 +632,13 @@ function CoreFTP(opt = {}) {
         //fpLocal
         if (!isestr(fpLocal)) {
             pm.reject(`ftpDownload: invalid fpLocal: must be a non-empty string`)
+            return pm
+        }
+
+        //check, opt.fdDownloadTemp為寫入目標, 給了而無效(含opt非一般物件)即拒, 先於建立本機資料夾與任何連線操作(規則R-OPT-03; downloadViaTemp於使用處再檢測一次)
+        let tmp = downloadViaTemp.fdTempOfCall(optCall, fdDownloadTemp, 'ftpDownload')
+        if (tmp.msg !== '') {
+            pm.reject(tmp.msg)
             return pm
         }
 
@@ -1294,7 +1266,7 @@ function CoreFTP(opt = {}) {
         upload: ftpUpload,
         syncToLocal: async (fdRemote, fdLocal, cbProcess, opt = {}) => {
             fdRemote = chkRemoteArg.ftpPath(fdRemote, 'ftpSyncToLocal', 'fdRemote') //先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
-            return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...downloadViaTemp.syncOptOf(opt), ftpLs, ftpDownload }) //opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01), 不展開opt
+            return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...downloadViaTemp.syncOptOf(opt, 'ftpSyncToLocal'), ftpLs, ftpDownload }) //opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01), 不展開opt; fdDownloadTemp為寫入目標, 給了而無效即拒, 先於建立本機資料夾(規則R-OPT-03)
         },
         syncToRemote: async (fdLocal, fdRemote, cbProcess, opt = {}) => {
             fdRemote = chkRemoteArg.ftpPathDirs(fdRemote, 'ftpSyncToRemote', 'fdRemote')

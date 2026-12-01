@@ -267,4 +267,28 @@ async function resolved(p, label, ms = 8000) {
 }
 
 
-export { prepareDirs, put, tree, newClient, harness, muteServer, refusedPort, halfOpenProxy, rejected, resolved }
+/**
+ * 取得自快照起伺服器端新收到之指令(FTP)或請求(SFTP)清單, 供斷言「某操作被拒絕時未向伺服器送出任何東西」
+ *
+ * 呼叫端須先以實例之pwd完成登入再取快照, 並於操作結束後以同一控制連線上之pwd往返作為順序界線(此前送出者此時必已到達伺服器);
+ * 本函數扣除界線自身之pwd(FTP為PWD指令; SFTP為最後一個對'.'之REALPATH請求)
+ *
+ * @param {String} proto 輸入'FTP'或'SFTP'
+ * @param {Object} srv 輸入伺服器物件(fakeFtpServer或fakeSftpServer回傳者)
+ * @param {Integer} n0 輸入快照(FTP為srv.cmds.length, SFTP為srv.reqs.length)
+ * @returns {Array} 回傳新收到之指令字串陣列(FTP)或請求陣列(SFTP)
+ */
+function sentSince(proto, srv, n0) {
+    if (proto === 'FTP') {
+        return srv.cmds.slice(n0).filter((l) => !/^pwd$/i.test(l))
+    }
+    let rs = srv.reqs.slice(n0)
+    let last = rs[rs.length - 1]
+    if (last !== undefined && last.name === 'REALPATH' && last.strs[0] === '.') {
+        rs = rs.slice(0, -1)
+    }
+    return rs
+}
+
+
+export { prepareDirs, put, tree, newClient, harness, muteServer, refusedPort, halfOpenProxy, rejected, resolved, sentSince }

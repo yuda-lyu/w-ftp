@@ -553,7 +553,7 @@ describe('api-sftp-download-temp', function() {
         assert.strict.deepEqual(listDir(fdTemp), [])
     })
 
-    it('fdDownloadTemp之層級: 單次呼叫優先, 單次呼叫之非預期輸入(含假值)改用實例層級, 實例層級之非預期輸入改用預設./_wftpDownloadTemp', async function() {
+    it('fdDownloadTemp之層級: 單次呼叫優先, 單次呼叫未給(undefined、null)改用實例層級, 實例層級未給用預設./_wftpDownloadTemp; 給了而無效(寫入目標, 規則R-OPT-03)單次呼叫即reject、實例層級建構即拋錯, 皆不改用他層級或預設', async function() {
         let fd = `${fdOut}/n15`
         w.fsCleanFolder(fd)
         let fdInst = path.resolve(`${fdBase}/temp-n15-inst`)
@@ -574,21 +574,45 @@ describe('api-sftp-download-temp', function() {
             await ftp.download('./top.txt', `${fd}/top.txt`, null, { fdDownloadTemp: fdCall, onTrace: take })
             assert.strict.deepEqual(snap, { inst: 0, call: 1, def: 0 })
 
-            //單次呼叫之非預期輸入, 改用實例層級
-            for (let v of [undefined, null, '', 0, false, 123, [], {}, new String('x'), `${fdCall}\0x`]) { // eslint-disable-line no-new-wrappers
+            //單次呼叫未給(undefined、null), 改用實例層級
+            for (let v of [undefined, null]) {
                 snap = null
                 await ftp.download('./top.txt', `${fd}/top.txt`, null, { fdDownloadTemp: v, onTrace: take })
                 assert.strict.deepEqual(snap, { inst: 1, call: 0, def: 0 }, `fdDownloadTemp=${typeof v}`)
             }
 
-            //opt本身非物件, 改用實例層級
-            for (let o of [null, 'abc', 1]) {
+            //opt本身未給(undefined、null), 改用實例層級
+            for (let o of [undefined, null]) {
                 let r = await ftp.download('./top.txt', `${fd}/top.txt`, null, o)
                 assert.strict.deepEqual(r, 'ok')
             }
 
-            //實例層級之非預期輸入, 改用預設
-            let ftpDef = await newFtp(srv, { fdDownloadTemp: 123 })
+            //單次呼叫給了而無效(寫入目標): 即reject, 不改用實例層級, 先於任何寫入(舊檔不動、暫存區不建項目、不送事件)
+            fs.writeFileSync(`${fd}/top.txt`, OLD, 'utf8')
+            for (let v of ['', 0, false, 123, [], {}, new String('x'), `${fdCall}\0x`]) { // eslint-disable-line no-new-wrappers
+                snap = null
+                let r = await settleWithin(ftp.download('./top.txt', `${fd}/top.txt`, null, { fdDownloadTemp: v, onTrace: take }), 5000)
+                assert.strict.ok(r.settled && !r.ok, `fdDownloadTemp=${typeof v}須拒絕`)
+                assert.strict.deepEqual(r.err, 'ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character', `fdDownloadTemp=${typeof v}`)
+                assert.strict.deepEqual(snap, null, `fdDownloadTemp=${typeof v}不得建立暫存檔`)
+            }
+
+            //opt本身為非一般物件(原始值): 因fdDownloadTemp為嚴格鍵而拒收(V4丙)
+            for (let o of ['abc', 1, true]) {
+                let r = await settleWithin(ftp.download('./top.txt', `${fd}/top.txt`, null, o), 5000)
+                assert.strict.ok(r.settled && !r.ok, `opt=${typeof o}須拒絕`)
+                assert.strict.deepEqual(r.err, 'ftpDownload: invalid opt: must be a readable object')
+            }
+            assert.strict.deepEqual(fs.readFileSync(`${fd}/top.txt`, 'utf8'), OLD, '拒絕時舊檔不動')
+            assert.strict.deepEqual(listDir(fdInst), [])
+            assert.strict.deepEqual(listDir(fdCall), [])
+
+            //實例層級給了而無效: 建構即拋錯(不改用預設), 未給(undefined、null)用預設
+            for (let v of [123, '', false, `${fdInst}\0x`]) {
+                assert.strict.throws(() => WFtp({ transportation: 'SFTP', hostname: '127.0.0.1', port: srv.port, username: 'u1', password: 'p1', fdDownloadTemp: v }), { message: 'invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character' }, `實例fdDownloadTemp=${typeof v}`)
+            }
+            let ftpDef = await newFtp(srv, { fdDownloadTemp: undefined })
+            fs.rmSync(`${fd}/top.txt`)
             snap = null
             await ftpDef.download('./top.txt', `${fd}/top.txt`, null, { onTrace: take })
             assert.strict.deepEqual(snap, { inst: 0, call: 0, def: 1 })
