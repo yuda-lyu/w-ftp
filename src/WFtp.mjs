@@ -10,7 +10,7 @@ import CoreSFTP from './CoreSFTP.mjs'
  * 連線建立後之中斷與重新連線見README之Connection behavior。conn會重設以cwd切換之工作資料夾。
  * FTP之帳號與密碼含控制字元(U+0000～U+001F、U+007F)者，於建立任何連線前reject(`ftpConn: invalid opt.username: must not contain control characters`，密碼為`... opt.password ...`)，比照其他連線失敗(實例視為未連線，quit仍可呼叫)；結尾帶換行者(如自檔案讀入之密碼)亦拒絕，見README之Path and argument safety。
  *
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到凍結之事件物件{ type, ... }，type為'connect'({ ok, code })、'timeout'({ timeLimit, stage: 'connect' })；回調之拋錯與rejection皆忽略，預設null
  * @return {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
  * @example
@@ -52,7 +52,7 @@ async function conn(opt = {}) {
  *
  * 已中斷之連線僅清理並resolve'ok'(不另建連線)；FTP送出QUIT並回傳伺服器回應，SFTP待連線關閉後resolve'ok'；伺服器未於WFtp之opt.timeLimit內回覆或關閉時硬關閉連線並reject(`ftpQuit timeout[timeLimit]`)。進行中之重新連線一併取消。
  *
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到'timeout'({ timeLimit, stage: 'quit' })事件，預設null
  * @return {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
  * @example
@@ -95,7 +95,7 @@ async function quit(opt = {}) {
  * fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線前reject(FTP `ftpLs: invalid fdRemote: must not contain control characters`，SFTP `ftpLs: invalid fdRemote: must not contain a NUL character`)；FTP另拒首尾含空白(String.prototype.trim之定義)者(`ftpLs: invalid fdRemote: must not start or end with whitespace characters`)，見README之Path and argument safety。
  *
  * @param {String} opt.fdRemote 輸入伺服器上指定資料夾字串
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到'reconnect'({ ok })與'timeout'({ timeLimit, stage: 'ls' })事件，預設null
  * @return {Promise} 回傳Promise，resolve回傳檔案清單陣列，reject回傳錯誤訊息
  * @example
@@ -140,7 +140,7 @@ async function ls(fdRemote = '.', opt = {}) {
  * fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)或FTP首尾含空白者，於送出任何指令前reject(訊息見stat，操作名為`ftpStat`)，不回false。
  *
  * @param {String} opt.fpRemote 輸入伺服器上指定檔案字串
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到'reconnect'({ ok })與'timeout'({ timeLimit, stage: 'stat' })事件，預設null
  * @return {Promise} 回傳Promise，resolve回傳指定檔案是否存在布林值，reject回傳錯誤訊息
  * @example
@@ -184,7 +184,7 @@ async function isFile(fpRemote, opt = {}) {
  * fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)或FTP首尾含空白者，於送出任何指令前reject(訊息見stat，操作名為`ftpStat`)，不回false。
  *
  * @param {String} opt.fpRemote 輸入伺服器上指定資料夾字串
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到'reconnect'({ ok })與'timeout'({ timeLimit, stage: 'stat' })事件，預設null
  * @return {Promise} 回傳Promise，resolve回傳指定資料夾是否存在布林值，reject回傳錯誤訊息
  * @example
@@ -237,7 +237,7 @@ async function isFolder(fpRemote, opt = {}) {
  * @param {String} opt.fpRemote 輸入伺服器上指定檔案字串
  * @param {String} opt.fpLocal 輸入本機指定檔案字串
  * @param {Function} [opt.cbProcess=null] 輸入回調進度函數
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {String} [opt.opt.fdDownloadTemp] 輸入本次下載之暫存區資料夾字串，不含NUL字元之非空字串才採用，未給或非預期之輸入(非字串、空字串、含NUL等)視為未給而用WFtp之opt.fdDownloadTemp
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到凍結之事件物件{ type, ... }，type為'reconnect'({ ok })、'sweep'({ removed })、'temp'({ act: 'create'或'remove', ok })、'timeout'({ timeLimit, stage: 'stat'或'transfer' })、'transfer'({ ok, late })、'verify'({ ok, size, sizeRemote })、'retry'({ n, code })、'move'({ mode: 'rename'或'copy' })；逾時後之'transfer'(late為true)與'temp'(act為'remove')於reject之後才發生；回調之拋錯與rejection皆忽略，預設null
  * @return {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
@@ -297,7 +297,7 @@ async function download(fpRemote, fpLocal, cbProcess = null, opt = {}) {
  * @param {String} opt.fpLocal 輸入本機指定檔案字串
  * @param {String} opt.fpRemote 輸入伺服器上指定檔案字串
  * @param {Function} [opt.cbProcess=null] 輸入回調進度函數，收到{ progress, name, fpRemote, fpLocal }，progress為已送出位元組之百分比；逾時後不再通知，回調拋錯忽略
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到凍結之事件物件{ type, ... }，type為'timeout'({ timeLimit, stage: 'prepare'、'transfer'、'verify'、'rename'、'clean'或'reconnect' })、'transfer'({ ok, late })、'verify'({ ok, size, sizeLocal })、'temp'({ act: 'remove', ok, kind: 'part'或'old' })、'move'({ mode: 'posix'、'rename'或'swap' })、'reconnect'({ ok })；逾時後之'transfer'(late為true)可能於reject之後才發生；回調之拋錯與rejection皆忽略，預設null
  * @return {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
  * @example
@@ -347,7 +347,7 @@ async function upload(fpLocal, fpRemote, cbProcess = null, opt = {}) {
  * @param {String} opt.fdRemote 輸入伺服器上指定資料夾字串
  * @param {String} opt.fdLocal 輸入本機指定資料夾字串
  * @param {Function} [opt.cbProcess=null] 輸入回調進度函數
- * @param {Object} [opt.opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Integer} [opt.opt.levelLimit=null] 輸入同步之資料夾層數正整數，非正整數視為不限層數，預設null
  * @param {Boolean} [opt.opt.forceOverwriteWhenSync=false] 輸入是否不論大小一律重新下載布林值，預設false
  * @param {String} [opt.opt.fdDownloadTemp] 輸入下載暫存區資料夾字串，轉交download，見download
@@ -399,7 +399,7 @@ async function syncToLocal(fdRemote, fdLocal, cbProcess, opt = {}) {
  * @param {String} opt.fdLocal 輸入本機指定資料夾字串
  * @param {String} opt.fdRemote 輸入伺服器上指定資料夾字串
  * @param {Function} [opt.cbProcess=null] 輸入回調進度函數
- * @param {Object} [opt.opt={}] 輸入設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Integer} [opt.opt.levelLimit=null] 輸入同步之資料夾層數正整數，非正整數視為不限層數，預設null
  * @param {Boolean} [opt.opt.forceOverwriteWhenSync=false] 輸入是否不論大小一律重新上傳布林值，預設false
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，轉交列舉遠端資料夾與各檔之upload(列舉階段之事件見ls)，預設null
@@ -488,7 +488,7 @@ async function stat(fpRemote, opt = {}) {
  * 輸入為檔案路徑：建立其逐層父資料夾(最後一段視為檔名，不建立)；絕對路徑建於該絕對位置，'..'與'.'起首之名稱原樣使用，相對路徑以目前工作資料夾為準。各指令以WFtp之opt.timeLimit計時，到時reject(FTP為`ftpRaw[<指令>] timeout[timeLimit]`，SFTP為`ftpMkdir timeout[timeLimit]`)並銷毀本次所用之連線。
  *
  * @param {String} opt.fpRemote 輸入伺服器上檔案路徑字串，建立其父資料夾
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到'reconnect'({ ok })與'timeout'({ timeLimit, stage: 'mkdir' })事件，預設null
  * @return {Promise} 回傳Promise，resolve回傳創建資訊，reject回傳錯誤訊息
  * @example
@@ -534,7 +534,7 @@ async function mkdir(fpRemote, opt = {}) {
  * fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線之前reject(FTP `ftpCwd: invalid fpRemote: must not contain control characters`，SFTP `ftpCwd: invalid fpRemote: must not contain a NUL character`)，亦不列入重新連線時之重放；FTP首尾含空白者同樣拒絕(`ftpCwd: invalid fpRemote: must not start or end with whitespace characters`)。
  *
  * @param {String} opt.fpRemote 輸入伺服器上欲指定之工作路徑資料夾字串
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到'reconnect'({ ok })與'timeout'({ timeLimit, stage: 'cwd' })事件，預設null
  * @return {Promise} 回傳Promise，resolve回傳變更資訊，reject回傳錯誤訊息
  * @example
@@ -576,7 +576,7 @@ async function cwd(fpRemote, opt = {}) {
  *
  * FTP送出PWD指令並resolve伺服器回應物件；SFTP resolve目前工作資料夾絕對路徑字串(未曾cwd者為登入資料夾)。以WFtp之opt.timeLimit計時，到時reject並銷毀本次所用之連線。
  *
- * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，預設{}
+ * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到'reconnect'({ ok })與'timeout'({ timeLimit, stage: 'pwd' })事件，預設null
  * @return {Promise} 回傳Promise，resolve回傳工作路徑資料夾(FTP為伺服器回應物件，SFTP為字串)，reject回傳錯誤訊息
  * @example

@@ -1294,13 +1294,13 @@ function CoreFTP(opt = {}) {
         upload: ftpUpload,
         syncToLocal: async (fdRemote, fdLocal, cbProcess, opt = {}) => {
             fdRemote = chkRemoteArg.ftpPath(fdRemote, 'ftpSyncToLocal', 'fdRemote') //先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
-            return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...opt, ftpLs, ftpDownload })
+            return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...downloadViaTemp.syncOptOf(opt), ftpLs, ftpDownload }) //opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01), 不展開opt
         },
         syncToRemote: async (fdLocal, fdRemote, cbProcess, opt = {}) => {
             fdRemote = chkRemoteArg.ftpPathDirs(fdRemote, 'ftpSyncToRemote', 'fdRemote')
             //checkRpathLocal, 由本機檔名組出之遠端路徑於列舉遠端前一併檢查
             let checkRpathLocal = (rpath) => chkRemoteArg.ftpRpathLocal(rpath, 'ftpSyncToRemote')
-            return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...opt, ftpLs, ftpUpload, checkRpathLocal })
+            return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...downloadViaTemp.syncOptOf(opt), ftpLs, ftpUpload, checkRpathLocal }) //同syncToLocal(規則R-OPT-01)
         },
         stat: ftpStateTar,
         mkdir: ftpMkdir,

@@ -1026,11 +1026,11 @@ function CoreSFTP(opt = {}) {
         upload: ftpUpload,
         syncToLocal: async (fdRemote, fdLocal, cbProcess, opt = {}) => {
             chkRemoteArg.sftp(fdRemote, 'ftpSyncToLocal', 'fdRemote') //先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
-            return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...opt, ftpLs, ftpDownload }) //比照CoreFTP轉交opt(原版未轉交, levelLimit等皆被忽略)
+            return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...downloadViaTemp.syncOptOf(opt), ftpLs, ftpDownload }) //比照CoreFTP轉交opt(原版未轉交, levelLimit等皆被忽略); opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01)
         },
         syncToRemote: async (fdLocal, fdRemote, cbProcess, opt = {}) => {
             chkRemoteArg.sftp(fdRemote, 'ftpSyncToRemote', 'fdRemote') //本機檔名不可能含NUL(檔案系統不允許), 無須另檢本機組出之路徑
-            return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...opt, ftpLs, ftpUpload }) //比照CoreFTP轉交opt(原版未轉交)
+            return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...downloadViaTemp.syncOptOf(opt), ftpLs, ftpUpload }) //比照CoreFTP轉交opt(原版未轉交); 同syncToLocal(規則R-OPT-01)
         },
         stat: ftpStateTar,
         mkdir: ftpMkdir,

@@ -48,9 +48,9 @@
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫已發布版與目前 `src`)皆 101 通過.該下游若自行以列舉名稱組本機路徑,本庫之檢查涵蓋不到(README 已寫使用端須自行檢查).
 - **最近一次驗證**:2026-11-29(本機 Windows 11、Node 24.22.1、wsemi 1.9.86):全套 897 案,896 通過、1 略過(實機跨磁碟案,本機單碟);修前紅與變異(第 728 項 19 個植入全殺;第 716 項 123 個)見規則帳本;eslint 0、`.jsdoc` 實跑無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定正常同步與上傳、敵意名稱拒絕如預期;尚未發布.
 
-## 單次呼叫 opt 之讀取(`getOptReader`)
+## 單次呼叫 opt 之讀取(`getOptReader`;FTP 與 SFTP)
 
-- **現況**:規則 R-OPT-01 已實作(見 `sgud/rule/rulebook.md`;依賴 wsemi 1.9.82 以上):`src/downloadViaTemp.mjs` 讀單次呼叫 opt 之 `onTrace`、`fdDownloadTemp` 一律經 wsemi `getOptReader('w-ftp downloadViaTemp', optCall).read(鍵)`,原自寫之 `readKey` 已刪;opt 之對外語意(讀取拋錯與非物件視為未給)不變,本庫無 `opt.debug` 警告出口與 `funLog` 差異.
-- **測試**:`test/unit-download-via-temp.test.mjs` 之 `opt讀取(經wsemi getOptReader, 規則R-OPT-01)`(單鍵讀取拋錯、非物件 opt、函數型 opt、接線〔讀 `opt.debug` 且只讀三鍵〕、src 不自寫讀取器之掃描).
-- **已知缺口**:`CoreFTP`、`CoreSFTP` 建構時以 lodash `get(opt, 鍵)` 讀 WFtp 設定(讀取拋錯之 Proxy 會使建構拋錯),屬建構設定而非單次呼叫 opt,未改.
-- **最近一次驗證**:2026-11-27(本機 Windows、wsemi 1.9.82):全套 100 案,99 通過、1 略過(實機跨磁碟案,本機單碟);新增 6 案;修前鏡像 28 通過、2 失敗(接線案與掃描案);接線變異 8 項全被殺.
+- **現況**:規則 R-OPT-01 已實作(見 `sgud/rule/rulebook.md`;依賴 wsemi 1.9.91 以上):所有公開操作之單次呼叫 opt 經 wsemi `getOptReader(...).read(鍵)` 讀取——`onTrace` 經 `downloadViaTemp.traceOf`、下載之 `fdDownloadTemp` 於 `downloadViaTemp`、兩協定 `syncToLocal`／`syncToRemote` 之 `levelLimit`、`forceOverwriteWhenSync`、`fdDownloadTemp`、`onTrace` 經 `downloadViaTemp.syncOptOf`(不再展開 opt,其他鍵不轉交).依 wsemi 1.9.91 與跨套件規格 V4 丙:opt 須為一般物件、只讀自有屬性;函數、陣列、類別實例、`Map`、自訂原型之物件與已撤銷之 Proxy 各鍵視為未給,某鍵讀取拋錯者該鍵視為未給,皆不拋錯;README〈Connection behavior〉之 Single call options 與 `WFtp.mjs` 各方法之 `opt.opt` JSDoc 已寫明.本庫只用 `.read`,無 `opt.debug` 警告出口.
+- **測試**:`test/unit-download-via-temp.test.mjs` 之 `opt讀取(經wsemi getOptReader, 規則R-OPT-01)` 6 案(單鍵讀取拋錯、原始值 opt、非一般物件 opt 與一般物件對照、接線〔描述子陷阱之鍵集合與 get/has/ownKeys 陷阱 0 次,不依讀取時點〕、src 掃描〔含同步之 4 個呼叫點〕);`test/api-sync-opt-read.test.mjs` 4 案(同步之 4 個呼叫點,真實 WFtp 經假伺服器).
+- **已知缺口**:`WFtp`、`CoreFTP`、`CoreSFTP` 建構時仍以 lodash `get(opt, 鍵)` 讀 WFtp 設定(建構設定而非單次呼叫 opt):函數型等非一般物件之建構 opt 其屬性仍被讀、讀取拋錯之存取器會使建構拋錯,與 V4 丙不一致,改否待裁示(帳號、密碼、主機屬 K3 例外之嚴格鍵,改用 `rd.strict` 會使非一般物件之建構 opt 以 `invalid opt: must be a readable object` 拒收).
+- **最近一次驗證**:2026-12-01(本機 Windows、wsemi 1.9.91,第 800 項):全套 901 案,900 通過、1 略過(實機跨磁碟案,本機單碟),0 失敗(修前 894 通過、2 失敗);受影響兩檔連跑 10 次皆 34 通過;變異 15 項全被殺;修前(src 取 HEAD 版)5 失敗;eslint 0;尚未發布.

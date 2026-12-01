@@ -181,40 +181,88 @@ describe('unit-download-via-temp', function() {
             }
         })
 
-        it('opt為函數(可帶屬性): 其屬性照常讀取', async function() {
-            let fp = prepOut('o4')
+        it('opt非一般物件(帶fdDownloadTemp與onTrace之函數、陣列、類別實例、Map、自訂原型之物件)或不可讀(已撤銷之Proxy): 各鍵視為未給(V4丙), 用實例暫存區, 不送事件, 不拋錯', async function() {
+            //規格(跨套件規格輸入參數之檢測機制§4 V4, 使用者2026-11-30裁示丙; wsemi 1.9.91 getOptReader): opt須為一般物件(原型為Object.prototype或null), 給了而非一般物件或判型即拋錯時一般之鍵全部視為未給, 取預設, 不報錯
             let fdOpt = fdOptOf('o4')
             let rec = recorder()
-            let optFn = Object.assign(() => {}, { fdDownloadTemp: fdOpt, onTrace: rec.onTrace })
-            let seen = {}
-            let r = await settleWithin(run(fp, transferSeen(seen), { optCall: optFn }), 5000)
-            assert.strict.ok(r.ok && r.value === 'ok', '函數型opt不得使下載失敗')
-            assert.strict.ok(seen.fd === path.resolve(fdOpt), '函數型opt之fdDownloadTemp須生效')
-            assert.strict.deepEqual(rec.evs.map((e) => e.type), ['sweep', 'temp', 'transfer', 'verify', 'move'])
+            let keys = { fdDownloadTemp: fdOpt, onTrace: rec.onTrace }
+            let Cls = class {
+                constructor() {
+                    Object.assign(this, keys)
+                }
+            }
+            let pRevoked = Proxy.revocable({ ...keys }, {})
+            pRevoked.revoke()
+            let cases = [
+                ['函數', Object.assign(() => {}, keys)],
+                ['陣列', Object.assign([], keys)],
+                ['類別實例', new Cls()],
+                ['Map', Object.assign(new Map(Object.entries(keys)), keys)],
+                ['自訂原型之物件', Object.assign(Object.create({ x: 1 }), keys)],
+                ['已撤銷之Proxy', pRevoked.proxy],
+            ]
+            let n = 0
+            for (let [label, optCall] of cases) {
+                let fp = prepOut(`o4-${n++}`)
+                let seen = {}
+                let r = await settleWithin(run(fp, transferSeen(seen), { optCall }), 5000)
+                assert.strict.ok(r.ok && r.value === 'ok', `opt為${label}不得使下載失敗`)
+                assert.strict.ok(seen.fd === path.resolve(fdTemp), `opt為${label}: 其fdDownloadTemp不得採用, 須用實例層級暫存區`)
+                assertFile(fp, buf, '目標須為新內容')
+            }
+            assert.strict.ok(rec.evs.length === 0, 'opt非一般物件時其onTrace不得被呼叫')
+            assert.strict.deepEqual(listDir(fdOpt), [])
+            //對照: 同一組鍵放在一般物件(含原型為null者)時照常採用(證明上列之不採用來自opt之種類而非鍵值)
+            for (let optCall of [{ ...keys }, Object.assign(Object.create(null), keys)]) {
+                let fp = prepOut(`o4-${n++}`)
+                let seen = {}
+                let r = await settleWithin(run(fp, transferSeen(seen), { optCall }), 5000)
+                assert.strict.ok(r.ok && r.value === 'ok', '一般物件須成功')
+                assert.strict.ok(seen.fd === path.resolve(fdOpt), '一般物件之fdDownloadTemp須生效')
+            }
+            assert.strict.ok(rec.evs.filter((e) => e.type === 'move').length === 2, '一般物件之onTrace須被呼叫(各1次move)')
         })
 
-        it('接線: opt經wsemi getOptReader讀取(其於呼叫時讀opt.debug; opt.debug恰為true時才讀opt.funLog), 且只讀onTrace、fdDownloadTemp與debug', async function() {
-            let keysOf = async (base) => {
-                let reads = []
+        it('接線: opt經wsemi getOptReader讀取(只以自有屬性描述子取值、不經get; 讀取之鍵集合恰為onTrace、fdDownloadTemp與debug, opt.debug恰為true時另含funLog)', async function() {
+            //規格(規則R-OPT-01; wsemi 1.9.91 getOptReader: 每鍵只經Object.getOwnPropertyDescriptor取一次, Proxy之get、has、ownKeys陷阱不被諮詢; opt.debug必讀、opt.funLog只於debug恰為true時讀)
+            //  直接取值(opt.x、lodash get、展開)必經get或ownKeys陷阱, 自寫讀取器不讀debug; 本案以下載全程之陷阱紀錄驗證, 不依賴各鍵之讀取時點
+            let trapsOf = async (base) => {
+                let tr = { desc: [], other: [] }
                 let optCall = new Proxy(base, {
-                    get: (t, k) => {
-                        reads.push(String(k))
-                        return t[k]
+                    getOwnPropertyDescriptor: (t, k) => {
+                        tr.desc.push(String(k))
+                        return Reflect.getOwnPropertyDescriptor(t, k)
+                    },
+                    get: (t, k, rcv) => {
+                        tr.other.push(`get:${String(k)}`)
+                        return Reflect.get(t, k, rcv)
+                    },
+                    has: (t, k) => {
+                        tr.other.push(`has:${String(k)}`)
+                        return Reflect.has(t, k)
+                    },
+                    ownKeys: (t) => {
+                        tr.other.push('ownKeys')
+                        return Reflect.ownKeys(t)
                     },
                 })
                 let fp = prepOut('o5')
-                let r = await settleWithin(run(fp, writeAll(), { optCall }), 5000)
+                let seen = {}
+                let r = await settleWithin(run(fp, transferSeen(seen), { optCall }), 5000)
                 assert.strict.ok(r.ok && r.value === 'ok', '須成功')
-                return reads
+                return { ...tr, fd: seen.fd }
             }
+            let setOf = (a) => [...new Set(a)].sort()
             let rec = recorder()
-            let reads1 = await keysOf({ onTrace: rec.onTrace })
-            assert.strict.ok(reads1.includes('debug'), 'getOptReader於呼叫時須讀opt.debug(證明經wsemi讀取器取值)')
-            assert.strict.ok(!reads1.includes('funLog'), 'opt.debug非true時不得讀opt.funLog')
-            assert.strict.ok(reads1.includes('onTrace') && reads1.includes('fdDownloadTemp'), '須讀onTrace與fdDownloadTemp')
-            assert.strict.ok(reads1.every((k) => ['debug', 'onTrace', 'fdDownloadTemp'].includes(k)), '不得讀其他鍵')
-            let reads2 = await keysOf({ debug: true, funLog: () => {} })
-            assert.strict.ok(reads2.includes('funLog'), 'opt.debug為true時須讀opt.funLog(由getOptReader接管)')
+            let fdOpt = fdOptOf('o5')
+            let t1 = await trapsOf({ onTrace: rec.onTrace, fdDownloadTemp: fdOpt, other: 1 })
+            assert.strict.deepEqual(t1.other, [], '不得經get、has、ownKeys陷阱取值(須經wsemi getOptReader之描述子讀取)')
+            assert.strict.deepEqual(setOf(t1.desc), ['debug', 'fdDownloadTemp', 'onTrace'], '讀取之鍵集合須恰為debug(證明經wsemi讀取器)、fdDownloadTemp、onTrace; opt.debug非true時不得讀funLog, 不得讀其他鍵')
+            assert.strict.ok(t1.fd === path.resolve(fdOpt), '經描述子取得之fdDownloadTemp須生效')
+            assert.strict.deepEqual(rec.evs.map((e) => e.type), ['sweep', 'temp', 'transfer', 'verify', 'move'])
+            let t2 = await trapsOf({ debug: true, funLog: () => {} })
+            assert.strict.deepEqual(t2.other, [], '不得經get、has、ownKeys陷阱取值')
+            assert.strict.deepEqual(setOf(t2.desc), ['debug', 'fdDownloadTemp', 'funLog', 'onTrace'], 'opt.debug恰為true時另讀funLog(由getOptReader接管), 不得讀其他鍵')
         })
 
         //findOwnReaders, 掃描原始碼中自寫之opt讀取器: 名為readKey/pickOpt/readOpt/optReader之函數或變數, 或「typeof x === 'object' && x !== null」之物件判斷寫法(自寫讀取器之慣用寫法)
@@ -230,7 +278,7 @@ describe('unit-download-via-temp', function() {
             return hits
         }
 
-        it('規則R-OPT-01: 本庫src不自寫opt讀取器, downloadViaTemp經wsemi getOptReader取值(掃描器先以正例自測)', function() {
+        it('規則R-OPT-01: 本庫src不自寫opt讀取器, downloadViaTemp經wsemi getOptReader取值, 兩協定之同步經syncOptOf取opt之鍵而不展開opt(掃描器先以正例自測)', function() {
             //盲點自測: 掃描器須抓得到自寫讀取器之各種寫法, 且不誤抓一般判斷
             let positives = [
                 'function readKey(opt, key) {\n    try {\n        if ((typeof opt === \'object\' && opt !== null) || typeof opt === \'function\') {',
@@ -260,6 +308,13 @@ describe('unit-download-via-temp', function() {
             let srcDl = fs.readFileSync('./src/downloadViaTemp.mjs', 'utf8')
             assert.strict.ok(/import getOptReader from 'wsemi\/src\/getOptReader\.mjs'/.test(srcDl), 'downloadViaTemp須匯入wsemi getOptReader')
             assert.strict.ok((srcDl.match(/getOptReader\('w-ftp downloadViaTemp', \w+\)/g) || []).length >= 2, 'onTrace與fdDownloadTemp皆須經getOptReader讀取')
+            assert.strict.ok((srcDl.match(/getOptReader\('w-ftp sync', opt\)/g) || []).length === 1, '同步之opt須經getOptReader讀取(syncOptOf)')
+            //接線: 兩協定之syncToLocal、syncToRemote以syncOptOf取opt之鍵, 不展開opt(各檔數釘住; 行為另由api-sync-opt-read逐站驗證)
+            for (let f of ['CoreFTP.mjs', 'CoreSFTP.mjs']) {
+                let s = fs.readFileSync(`./src/${f}`, 'utf8')
+                assert.strict.ok((s.match(/\{ \.\.\.downloadViaTemp\.syncOptOf\(opt\), ftpLs, ftp(?:Download|Upload)\b/g) || []).length === 2, `${f}之syncToLocal與syncToRemote須以syncOptOf取opt之鍵`)
+                assert.strict.ok((s.match(/\.\.\.opt\b/g) || []).length === 0, `${f}不得展開opt`)
+            }
         })
 
     })

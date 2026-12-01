@@ -75,6 +75,12 @@
 - **`traceOf` 外層之 `try/catch` 會遮掩 `onTrace` 站「改回直取」之變異**(直取拋錯被 `traceOf` 自己吞掉而回 `null`,行為與經讀取器同);要驗讀取拋錯視為未給,須以 `fdDownloadTemp` 站(外層無 `try/catch`)與非物件 opt(`undefined`、`null`)之案.
 - **變異鏡像根放 repo 之 `./tmp/` 下即可解析上層 `node_modules`**(不必建目錄連結):測試以該鏡像根為工作目錄、mocha 以 repo 之絕對路徑啟動.
 
+## wsemi 1.9.91 之 `getOptReader` 改制(2026-12-01,第 800 項)
+
+- **以 Proxy 之 `get` 陷阱記錄讀取之鍵,於 wsemi 1.9.91 起失效**:`getOptReader` 改為每鍵只經一次 `Object.getOwnPropertyDescriptor` 讀取,Proxy 只觸發 `getOwnPropertyDescriptor` 陷阱(判型另觸發 `getPrototypeOf`),`get`、`has`、`ownKeys` 不被諮詢.接線證據改為「全程描述子陷阱之鍵集合」加「`get`/`has`/`ownKeys` 陷阱 0 次」(直取、lodash `get`、展開必經後者),不斷言讀取之時點(每鍵快取後,讀取時點隨 wsemi 實作而變).
+- **鍵集合之 `debug` 只能證明「至少一站經讀取器」**:`traceOf` 與 `fdDownloadTemp` 站同一次下載內皆讀 opt,其中一站改為自寫之描述子讀取時,另一站仍讀 `debug`,鍵集合不變;該形狀由「非一般物件 opt」案(函數之自有屬性仍可被自寫讀取器讀到)與原始碼掃描殺死.
+- **盤點「單次呼叫 opt」之站點要含展開(`{ ...opt }`)**:先前只盤 `getOptReader` 與自寫讀取器,漏了 Core 之同步以 `{ ...opt, ftpLs, ... }` 轉交、再由 lodash `get` 讀取;展開會複製函數之自有屬性、對已撤銷之 Proxy 拋 `TypeError`、對拋錯之存取器拋錯,與 V4 丙不一致.盤點指令加 `git grep -nE "\.\.\.opt(Call)?\b" -- src`.
+
 ## 名稱與落點判定改用 wsemi `isFileName`、`isPathInside`(2026-11-29,wsemi 1.9.86)
 
 - **名稱層檢查提前,下游同一值之檢查案會改走上游訊息**:Windows 之控制字元名稱改由列舉時之名稱檢查拒絕後,原以 `U+0001` 驗「送出端控制字元檢查」之兩案(`api-ftp-arg-ctl`)轉紅;能同時通過名稱檢查且本機可建立之控制字元只有 `DEL`(U+007F),以它保留送出端之案(拿掉 `ftpLs`／`ftpDownload` 入口檢查仍會紅).改判定前先 Grep 測試內以同類輸入驗別道檢查之案.

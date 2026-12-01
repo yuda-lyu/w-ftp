@@ -54,13 +54,26 @@ function codeOf(err) {
 }
 
 
-//traceOf, 取單次呼叫opt之觀察回調(onTrace), opt非物件、讀取拋錯(存取器、已撤銷之Proxy)或非函數時回傳null; opt之讀取一律經wsemi getOptReader(規則R-OPT-01)
+//traceOf, 取單次呼叫opt之觀察回調(onTrace), opt非一般物件(函數、陣列、類別實例、原始值等)、不可讀(已撤銷之Proxy)、讀取拋錯(存取器)或非函數時回傳null; opt之讀取一律經wsemi getOptReader(規則R-OPT-01)
 function traceOf(optCall) {
     try {
         return getTrace({ onTrace: getOptReader('w-ftp downloadViaTemp', optCall).read('onTrace') })
     }
     catch (err) {
         return null
+    }
+}
+
+
+//syncOptOf, 取同步(syncToLocal、syncToRemote)之單次呼叫opt中本套件使用之鍵(levelLimit、forceOverwriteWhenSync、fdDownloadTemp、onTrace)之原值, 回傳新物件(不展開opt, 其他鍵不轉交);
+//  opt之讀取一律經wsemi getOptReader(規則R-OPT-01): opt非一般物件、不可讀或某鍵讀取拋錯者該鍵為undefined(視為未給), 各鍵之檢測由同步函數與download負責
+function syncOptOf(opt) {
+    let rd = getOptReader('w-ftp sync', opt)
+    return {
+        levelLimit: rd.read('levelLimit'),
+        forceOverwriteWhenSync: rd.read('forceOverwriteWhenSync'),
+        fdDownloadTemp: rd.read('fdDownloadTemp'),
+        onTrace: rd.read('onTrace'),
     }
 }
 
@@ -479,6 +492,8 @@ downloadViaTemp.withTimeLimit = withTimeLimit
 downloadViaTemp.traceOf = traceOf
 downloadViaTemp.tempStem = tempStem
 downloadViaTemp.msTimerMax = msTimerMax
+//供兩協定(CoreFTP、CoreSFTP)之同步共用: 同步之單次opt讀取
+downloadViaTemp.syncOptOf = syncOptOf
 
 
 export default downloadViaTemp
