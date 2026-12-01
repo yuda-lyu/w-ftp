@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFtp">WFtp</a></li><li><a href="global.html#conn">conn</a></li><li><a href="global.html#connKeeper">connKeeper</a></li><li><a href="global.html#cwd">cwd</a></li><li><a href="global.html#download">download</a></li><li><a href="global.html#downloadViaTemp">downloadViaTemp</a></li><li><a href="global.html#ftp">ftp</a></li><li><a href="global.html#ftpPath">ftpPath</a></li><li><a href="global.html#ftpPathDirs">ftpPathDirs</a></li><li><a href="global.html#ftpRpathLocal">ftpRpathLocal</a></li><li><a href="global.html#genLink">genLink</a></li><li><a href="global.html#hasCaseClash">hasCaseClash</a></li><li><a href="global.html#isEntry">isEntry</a></li><li><a href="global.html#isFile">isFile</a></li><li><a href="global.html#isFolder">isFolder</a></li><li><a href="global.html#isSavable">isSavable</a></li><li><a href="global.html#ls">ls</a></li><li><a href="global.html#mkdir">mkdir</a></li><li><a href="global.html#pwd">pwd</a></li><li><a href="global.html#quit">quit</a></li><li><a href="global.html#remoteSibling">remoteSibling</a></li><li><a href="global.html#reqLink">reqLink</a></li><li><a href="global.html#resolveFdTemp">resolveFdTemp</a></li><li><a href="global.html#sftp">sftp</a></li><li><a href="global.html#stat">stat</a></li><li><a href="global.html#syncToLocal">syncToLocal</a></li><li><a href="global.html#syncToRemote">syncToRemote</a></li><li><a href="global.html#upload">upload</a></li><li><a href="global.html#uploadViaTemp">uploadViaTemp</a></li><li><a href="global.html#withTimeLimit">withTimeLimit</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFtp">WFtp</a></li><li><a href="global.html#conn">conn</a></li><li><a href="global.html#connKeeper">connKeeper</a></li><li><a href="global.html#cwd">cwd</a></li><li><a href="global.html#download">download</a></li><li><a href="global.html#downloadViaTemp">downloadViaTemp</a></li><li><a href="global.html#fdTempOfCall">fdTempOfCall</a></li><li><a href="global.html#ftp">ftp</a></li><li><a href="global.html#ftpPath">ftpPath</a></li><li><a href="global.html#ftpPathDirs">ftpPathDirs</a></li><li><a href="global.html#ftpRpathLocal">ftpRpathLocal</a></li><li><a href="global.html#genLink">genLink</a></li><li><a href="global.html#hasCaseClash">hasCaseClash</a></li><li><a href="global.html#isEntry">isEntry</a></li><li><a href="global.html#isFile">isFile</a></li><li><a href="global.html#isFolder">isFolder</a></li><li><a href="global.html#isSavable">isSavable</a></li><li><a href="global.html#ls">ls</a></li><li><a href="global.html#mkdir">mkdir</a></li><li><a href="global.html#pwd">pwd</a></li><li><a href="global.html#quit">quit</a></li><li><a href="global.html#readConnOpt">readConnOpt</a></li><li><a href="global.html#readFdTemp">readFdTemp</a></li><li><a href="global.html#readTransportation">readTransportation</a></li><li><a href="global.html#remoteSibling">remoteSibling</a></li><li><a href="global.html#reqLink">reqLink</a></li><li><a href="global.html#sftp">sftp</a></li><li><a href="global.html#stat">stat</a></li><li><a href="global.html#syncToLocal">syncToLocal</a></li><li><a href="global.html#syncToRemote">syncToRemote</a></li><li><a href="global.html#upload">upload</a></li><li><a href="global.html#uploadViaTemp">uploadViaTemp</a></li><li><a href="global.html#withTimeLimit">withTimeLimit</a></li></ul>
     
 </nav>
 
@@ -45,9 +45,9 @@
     
     <section>
         <article>
-            <pre class="prettyprint source linenums"><code>import get from 'lodash-es/get.js'
-import CoreFTP from './CoreFTP.mjs'
+            <pre class="prettyprint source linenums"><code>import CoreFTP from './CoreFTP.mjs'
 import CoreSFTP from './CoreSFTP.mjs'
+import readConnOpt from './readConnOpt.mjs'
 
 
 /**
@@ -285,7 +285,7 @@ async function isFolder(fpRemote, opt = {}) {
  * @param {String} opt.fpLocal 輸入本機指定檔案字串
  * @param {Function} [opt.cbProcess=null] 輸入回調進度函數
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
- * @param {String} [opt.opt.fdDownloadTemp] 輸入本次下載之暫存區資料夾字串，不含NUL字元之非空字串才採用，未給或非預期之輸入(非字串、空字串、含NUL等)視為未給而用WFtp之opt.fdDownloadTemp
+ * @param {String} [opt.opt.fdDownloadTemp] 輸入本次下載之暫存區資料夾字串，為寫入目標：未給(undefined、null)用WFtp之opt.fdDownloadTemp，給了而無效(非字串、空字串、含NUL、讀取拋錯等)即reject(`ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`，不回顯傳入值)，先於建立本機資料夾與任何連線操作；因此本方法之opt給了而非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者亦reject(`ftpDownload: invalid opt: must be a readable object`)
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到凍結之事件物件{ type, ... }，type為'reconnect'({ ok })、'sweep'({ removed })、'temp'({ act: 'create'或'remove', ok })、'timeout'({ timeLimit, stage: 'stat'或'transfer' })、'transfer'({ ok, late })、'verify'({ ok, size, sizeRemote })、'retry'({ n, code })、'move'({ mode: 'rename'或'copy' })；逾時後之'transfer'(late為true)與'temp'(act為'remove')於reject之後才發生；回調之拋錯與rejection皆忽略，預設null
  * @return {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
  * @example
@@ -397,7 +397,7 @@ async function upload(fpLocal, fpRemote, cbProcess = null, opt = {}) {
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Integer} [opt.opt.levelLimit=null] 輸入同步之資料夾層數正整數，非正整數視為不限層數，預設null
  * @param {Boolean} [opt.opt.forceOverwriteWhenSync=false] 輸入是否不論大小一律重新下載布林值，預設false
- * @param {String} [opt.opt.fdDownloadTemp] 輸入下載暫存區資料夾字串，轉交download，見download
+ * @param {String} [opt.opt.fdDownloadTemp] 輸入下載暫存區資料夾字串，轉交download，見download；給了而無效或opt非一般物件即reject(`ftpSyncToLocal: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`或`ftpSyncToLocal: invalid opt: must be a readable object`)，先於建立本機資料夾與列舉
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，轉交列舉遠端資料夾與各檔之download(列舉階段之事件見ls)，預設null
  * @return {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
  * @example
@@ -663,14 +663,14 @@ async function pwd(opt = {}) {
 /**
  * 操作FTP，包含連線、下載、資料夾內檔案同步下載、上傳、資料夾內檔案同步上傳等功能
  *
- * @param {Object} [opt={}] 輸入設定物件，預設{}
- * @param {String} [opt.transportation='FTP'] 輸入傳輸協定字串，可選'FTP'、'SFTP'，預設'FTP'；給了其他值者建構即拋錯(`invalid opt.transportation: must be one of 'FTP', 'SFTP'`)
+ * @param {Object} [opt={}] 輸入設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性、每鍵只取一次(經wsemi getOptReader)；給了而非一般物件(函數、陣列、類別實例、Map、原始值)或不可讀(已撤銷之Proxy)者建構即拋錯(`invalid opt: must be a readable object`)；undefined、null視為未給，預設{}
+ * @param {String} [opt.transportation='FTP'] 輸入傳輸協定字串，可選'FTP'、'SFTP'，預設'FTP'(未給即undefined、null取預設)；給了其他值者建構即拋錯(`invalid opt.transportation: must be one of 'FTP', 'SFTP'`)
  * @param {String} [opt.hostname=''] 輸入hostname字串，須為非空字串，否則建構即拋錯(`invalid opt.hostname: must be a non-empty string`；opt.username、opt.password同，訊息不回顯傳入值)，預設''
  * @param {Integer} [opt.port=21|22] 輸入port正整數，當transportation='FTP'預設21，當transportation='SFTP'預設22
  * @param {String} [opt.username=''] 輸入帳號字串，FTP不得含控制字元(U+0000～U+001F、U+007F，否則conn時reject)，預設''
  * @param {String} [opt.password=''] 輸入密碼字串，FTP不得含控制字元(同上)，預設''
  * @param {Integer} [opt.timeLimit=60000] 輸入各操作(含conn、quit、ls、stat、isFile、isFolder、mkdir、cwd、pwd與重新連線)之逾時毫秒數字，到時reject並銷毀本次所用之連線；下載為每檔自傳輸開始起計(查詢遠端檔案資訊之階段另計)，上傳為建立資料夾、傳輸、核對大小、改名各階段分別計時(見upload)，大檔須自行給較大值；0與負數視為未給，改用預設；超過2147483647(約24.8天)者以其為上限，預設60000
- * @param {String} [opt.fdDownloadTemp='./_wftpDownloadTemp'] 輸入下載暫存區資料夾字串，下載中之檔先寫入此處，完成才移至目標，於建構時轉為絕對路徑(相對路徑以當時之cwd為準)，不存在時自動建立；非預期之輸入(非字串、空字串、含NUL等)視為未給而用預設；勿設於syncToLocal之本機資料夾內，預設'./_wftpDownloadTemp'
+ * @param {String} [opt.fdDownloadTemp='./_wftpDownloadTemp'] 輸入下載暫存區資料夾字串，下載中之檔先寫入此處，完成才移至目標，於建構時轉為絕對路徑(相對路徑以當時之cwd為準)，不存在時自動建立；為寫入目標：未給(undefined、null)用預設，給了而無效(非字串、空字串、含NUL、讀取拋錯等)建構即拋錯(`invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`，不回顯傳入值)，不改用預設；勿設於syncToLocal之本機資料夾內，預設'./_wftpDownloadTemp'
  * @returns {Object} 回傳FTP操作物件，包含conn、ls、stat、isFile、isFolder、download、syncToLocal、syncToRemote、upload、mkdir、cwd、pwd、quit。
  * @example
  * import WFtp from './src/WFtp.mjs'
@@ -816,11 +816,8 @@ async function pwd(opt = {}) {
  */
 function WFtp(opt = {}) {
 
-    //transportation
-    let transportation = get(opt, 'transportation', 'FTP')
-    if (transportation !== 'FTP' &amp;&amp; transportation !== 'SFTP') {
-        throw new Error(`invalid opt.transportation: must be one of 'FTP', 'SFTP'`)
-    }
+    //transportation, opt經wsemi getOptReader讀取(規則R-OPT-02): 未給取'FTP', 給了而無效拋錯, opt非一般物件拋'invalid opt: must be a readable object'
+    let transportation = readConnOpt.readTransportation(opt)
 
     //ftp
     let ftp = null
@@ -869,7 +866,7 @@ export default WFtp
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 01 2026 21:45:41 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 02 2026 04:49:34 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

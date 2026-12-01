@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFtp">WFtp</a></li><li><a href="global.html#conn">conn</a></li><li><a href="global.html#connKeeper">connKeeper</a></li><li><a href="global.html#cwd">cwd</a></li><li><a href="global.html#download">download</a></li><li><a href="global.html#downloadViaTemp">downloadViaTemp</a></li><li><a href="global.html#ftp">ftp</a></li><li><a href="global.html#ftpPath">ftpPath</a></li><li><a href="global.html#ftpPathDirs">ftpPathDirs</a></li><li><a href="global.html#ftpRpathLocal">ftpRpathLocal</a></li><li><a href="global.html#genLink">genLink</a></li><li><a href="global.html#hasCaseClash">hasCaseClash</a></li><li><a href="global.html#isEntry">isEntry</a></li><li><a href="global.html#isFile">isFile</a></li><li><a href="global.html#isFolder">isFolder</a></li><li><a href="global.html#isSavable">isSavable</a></li><li><a href="global.html#ls">ls</a></li><li><a href="global.html#mkdir">mkdir</a></li><li><a href="global.html#pwd">pwd</a></li><li><a href="global.html#quit">quit</a></li><li><a href="global.html#remoteSibling">remoteSibling</a></li><li><a href="global.html#reqLink">reqLink</a></li><li><a href="global.html#resolveFdTemp">resolveFdTemp</a></li><li><a href="global.html#sftp">sftp</a></li><li><a href="global.html#stat">stat</a></li><li><a href="global.html#syncToLocal">syncToLocal</a></li><li><a href="global.html#syncToRemote">syncToRemote</a></li><li><a href="global.html#upload">upload</a></li><li><a href="global.html#uploadViaTemp">uploadViaTemp</a></li><li><a href="global.html#withTimeLimit">withTimeLimit</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFtp">WFtp</a></li><li><a href="global.html#conn">conn</a></li><li><a href="global.html#connKeeper">connKeeper</a></li><li><a href="global.html#cwd">cwd</a></li><li><a href="global.html#download">download</a></li><li><a href="global.html#downloadViaTemp">downloadViaTemp</a></li><li><a href="global.html#fdTempOfCall">fdTempOfCall</a></li><li><a href="global.html#ftp">ftp</a></li><li><a href="global.html#ftpPath">ftpPath</a></li><li><a href="global.html#ftpPathDirs">ftpPathDirs</a></li><li><a href="global.html#ftpRpathLocal">ftpRpathLocal</a></li><li><a href="global.html#genLink">genLink</a></li><li><a href="global.html#hasCaseClash">hasCaseClash</a></li><li><a href="global.html#isEntry">isEntry</a></li><li><a href="global.html#isFile">isFile</a></li><li><a href="global.html#isFolder">isFolder</a></li><li><a href="global.html#isSavable">isSavable</a></li><li><a href="global.html#ls">ls</a></li><li><a href="global.html#mkdir">mkdir</a></li><li><a href="global.html#pwd">pwd</a></li><li><a href="global.html#quit">quit</a></li><li><a href="global.html#readConnOpt">readConnOpt</a></li><li><a href="global.html#readFdTemp">readFdTemp</a></li><li><a href="global.html#readTransportation">readTransportation</a></li><li><a href="global.html#remoteSibling">remoteSibling</a></li><li><a href="global.html#reqLink">reqLink</a></li><li><a href="global.html#sftp">sftp</a></li><li><a href="global.html#stat">stat</a></li><li><a href="global.html#syncToLocal">syncToLocal</a></li><li><a href="global.html#syncToRemote">syncToRemote</a></li><li><a href="global.html#upload">upload</a></li><li><a href="global.html#uploadViaTemp">uploadViaTemp</a></li><li><a href="global.html#withTimeLimit">withTimeLimit</a></li></ul>
     
 </nav>
 
@@ -260,7 +260,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入設定物件，預設{}</p>
+            <td class="description last"><p>輸入設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性、每鍵只取一次(經wsemi getOptReader)；給了而非一般物件(函數、陣列、類別實例、Map、原始值)或不可讀(已撤銷之Proxy)者建構即拋錯(<code>invalid opt: must be a readable object</code>)；undefined、null視為未給，預設{}</p>
                 <h6>Properties</h6>
                 
 
@@ -323,7 +323,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入傳輸協定字串，可選'FTP'、'SFTP'，預設'FTP'；給了其他值者建構即拋錯(<code>invalid opt.transportation: must be one of 'FTP', 'SFTP'</code>)</p></td>
+            <td class="description last"><p>輸入傳輸協定字串，可選'FTP'、'SFTP'，預設'FTP'(未給即undefined、null取預設)；給了其他值者建構即拋錯(<code>invalid opt.transportation: must be one of 'FTP', 'SFTP'</code>)</p></td>
         </tr>
 
     
@@ -563,7 +563,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入下載暫存區資料夾字串，下載中之檔先寫入此處，完成才移至目標，於建構時轉為絕對路徑(相對路徑以當時之cwd為準)，不存在時自動建立；非預期之輸入(非字串、空字串、含NUL等)視為未給而用預設；勿設於syncToLocal之本機資料夾內，預設'./_wftpDownloadTemp'</p></td>
+            <td class="description last"><p>輸入下載暫存區資料夾字串，下載中之檔先寫入此處，完成才移至目標，於建構時轉為絕對路徑(相對路徑以當時之cwd為準)，不存在時自動建立；為寫入目標：未給(undefined、null)用預設，給了而無效(非字串、空字串、含NUL、讀取拋錯等)建構即拋錯(<code>invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character</code>，不回顯傳入值)，不改用預設；勿設於syncToLocal之本機資料夾內，預設'./_wftpDownloadTemp'</p></td>
         </tr>
 
     
@@ -1822,7 +1822,7 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
                 </td>
             
 
-            <td class="description last"><p>輸入本次下載之暫存區資料夾字串，不含NUL字元之非空字串才採用，未給或非預期之輸入(非字串、空字串、含NUL等)視為未給而用WFtp之opt.fdDownloadTemp</p></td>
+            <td class="description last"><p>輸入本次下載之暫存區資料夾字串，為寫入目標：未給(undefined、null)用WFtp之opt.fdDownloadTemp，給了而無效(非字串、空字串、含NUL、讀取拋錯等)即reject(<code>ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character</code>，不回顯傳入值)，先於建立本機資料夾與任何連線操作；因此本方法之opt給了而非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者亦reject(<code>ftpDownload: invalid opt: must be a readable object</code>)</p></td>
         </tr>
 
     
@@ -1942,7 +1942,7 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line329">line 329</a>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line381">line 381</a>
     </li></ul></dd>
     
 
@@ -2239,6 +2239,213 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
     <dd>
         
 <span class="param-type">Promise</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="fdTempOfCall"><span class="type-signature"></span>fdTempOfCall<span class="signature">(optCall, fdInst, op)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取單次呼叫opt之下載暫存區(download), 單次優先, 未給用實例層級fdInst; 規則R-OPT-03</p>
+<p>不拋錯而回傳結果物件: msg為''代表有效, 否則為<code>&lt;op&gt;: &lt;固定詞彙&gt;</code>(<code>invalid opt.fdDownloadTemp: ...</code>或<code>invalid opt: must be a readable object</code>), 不含輸入值; fd為有效時之絕對路徑</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line116">line 116</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>optCall</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">*</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入單次呼叫之opt</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>fdInst</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入實例層級之暫存區資料夾絕對路徑字串</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>op</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入操作名稱字串, 供固定訊息使用</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳{ msg, fd }</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
 
 
 
@@ -5501,6 +5708,533 @@ fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於
 
     
 
+    <h4 class="name" id="readConnOpt"><span class="type-signature"></span>readConnOpt<span class="signature">(opt, portDef)</span><span class="type-signature"> &rarr; {Object}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取兩協定(CoreFTP、CoreSFTP)共用之建構設定</p>
+<p>讀取順序與失敗訊息同改前: hostname、username、password(須為非空字串, 未給或無效皆拋<code>invalid opt.&lt;鍵&gt;: must be a non-empty string</code>, 不回顯傳入值), 其後fdDownloadTemp(給了而無效拋<code>invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character</code>);
+port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否則用預設60000)依K3改用預設, 不拋錯</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="readConnOpt.mjs.html">readConnOpt.mjs</a>, <a href="readConnOpt.mjs.html#line47">line 47</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">*</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入WFtp建構設定</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>portDef</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">Integer</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入port預設值(FTP為21, SFTP為22)</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳{ hostname, port, username, password, timeLimit, fdDownloadTemp }, fdDownloadTemp為絕對路徑(相對路徑以當下cwd為準)</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">Object</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="readFdTemp"><span class="type-signature"></span>readFdTemp<span class="signature">(rd, def)</span><span class="type-signature"> &rarr; {String}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取opt.fdDownloadTemp(下載暫存區資料夾), 為寫入目標(本套件於其中建立暫存檔並清除崩潰殘留), 規則R-OPT-03: 未給(undefined、null)用def, 給了而無效(非字串、空字串、包裝物件、含NUL、讀取拋錯)即拒絕, 不改用def;
+讀取經呼叫端提供之wsemi getOptReader之rd.strict(只讀一般物件之自有屬性、每鍵只取一次), opt非一般物件或不可讀者拋'invalid opt: must be a readable object'</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line87">line 87</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>rd</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入wsemi getOptReader回傳之讀取函數</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
+                <td class="name"><code>def</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">String</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入預設資料夾字串(已為絕對路徑或相對路徑皆可)</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳資料夾絕對路徑字串(相對於當下cwd), 無效拋Error(訊息為固定詞彙, 不含輸入值)</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">String</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
+    <h4 class="name" id="readTransportation"><span class="type-signature"></span>readTransportation<span class="signature">(opt)</span><span class="type-signature"> &rarr; {String}</span></h4>
+
+    
+
+
+
+
+<dl class="details">
+    
+    <dt class="tag-description">Description:</dt>
+    <dd class="tag-description"><ul class="dummy"><li><p>讀取WFtp建構設定之傳輸協定(transportation): 未給(undefined、null、鍵不存在)取'FTP', 給了須為'FTP'或'SFTP'</p>
+<p>依跨套件規格V5(各鍵undefined、null取預設; 主控2026-12-02裁定第795項): null視為未給而取'FTP'(改前以lodash get讀, null為無效而拋錯, 此為行為改變, 列README之Breaking changes);
+給了其他無效值(含大小寫不符、空字串、非字串、讀取拋錯)之處置不變</p></li></ul></dd>
+    
+
+    
+    <dt class="tag-source">Source:</dt>
+    <dd class="tag-source"><ul class="dummy"><li>
+        <a href="readConnOpt.mjs.html">readConnOpt.mjs</a>, <a href="readConnOpt.mjs.html#line31">line 31</a>
+    </li></ul></dd>
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+
+    
+</dl>
+
+
+
+
+
+
+
+
+
+
+
+
+
+    <h5 class="h5-parameters">Parameters:</h5>
+    
+
+<table class="params">
+    <thead>
+    <tr>
+        
+        <th>Name</th>
+        
+
+        <th>Type</th>
+
+        
+
+        
+
+        <th class="last">Description</th>
+    </tr>
+    </thead>
+
+    <tbody>
+    
+
+        <tr>
+            
+                <td class="name"><code>opt</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">*</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入WFtp建構設定</p></td>
+        </tr>
+
+    
+    </tbody>
+</table>
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+<h5 class="h5-returns">Returns:</h5>
+
+        
+<div class="param-desc">
+    <p>回傳'FTP'或'SFTP', 無效拋Error(<code>invalid opt.transportation: must be one of 'FTP', 'SFTP'</code>, opt非一般物件為<code>invalid opt: must be a readable object</code>)</p>
+</div>
+
+
+
+<dl class="param-type">
+    <dt>
+        Type
+    </dt>
+    <dd>
+        
+<span class="param-type">String</span>
+
+
+
+    </dd>
+</dl>
+
+    
+
+
+
+        
+            
+
+    
+
     <h4 class="name" id="remoteSibling"><span class="type-signature"></span>remoteSibling<span class="signature">(fpRemote, ext)</span><span class="type-signature"> &rarr; {String|null}</span></h4>
 
     
@@ -6175,188 +6909,6 @@ fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於
     <dd>
         
 <span class="param-type">Promise</span>
-
-
-
-    </dd>
-</dl>
-
-    
-
-
-
-        
-            
-
-    
-
-    <h4 class="name" id="resolveFdTemp"><span class="type-signature"></span>resolveFdTemp<span class="signature">(v, def)</span><span class="type-signature"> &rarr; {String}</span></h4>
-
-    
-
-
-
-
-<dl class="details">
-    
-    <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>解析下載暫存區資料夾, 為opt類參數: 不含NUL字元之非空字串才採用並轉絕對路徑(相對於當下cwd), 其餘(undefined、null、''、非字串、包裝物件、含NUL)視為未給而用def</p></li></ul></dd>
-    
-
-    
-    <dt class="tag-source">Source:</dt>
-    <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line88">line 88</a>
-    </li></ul></dd>
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-
-    
-</dl>
-
-
-
-
-
-
-
-
-
-
-
-
-
-    <h5 class="h5-parameters">Parameters:</h5>
-    
-
-<table class="params">
-    <thead>
-    <tr>
-        
-        <th>Name</th>
-        
-
-        <th>Type</th>
-
-        
-
-        
-
-        <th class="last">Description</th>
-    </tr>
-    </thead>
-
-    <tbody>
-    
-
-        <tr>
-            
-                <td class="name"><code>v</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">*</span>
-
-
-
-            
-            </td>
-
-            
-
-            
-
-            <td class="description last"><p>輸入原值</p></td>
-        </tr>
-
-    
-
-        <tr>
-            
-                <td class="name"><code>def</code></td>
-            
-
-            <td class="type">
-            
-                
-<span class="param-type">String</span>
-
-
-
-            
-            </td>
-
-            
-
-            
-
-            <td class="description last"><p>輸入預設資料夾字串(已為絕對路徑或相對路徑皆可)</p></td>
-        </tr>
-
-    
-    </tbody>
-</table>
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-<h5 class="h5-returns">Returns:</h5>
-
-        
-<div class="param-desc">
-    <p>回傳資料夾絕對路徑字串</p>
-</div>
-
-
-
-<dl class="param-type">
-    <dt>
-        Type
-    </dt>
-    <dd>
-        
-<span class="param-type">String</span>
 
 
 
@@ -7131,7 +7683,7 @@ Windows另拒含冒號、Windows檔名不允許之字元(&lt; &gt; &quot; | ? * 
                 </td>
             
 
-            <td class="description last"><p>輸入下載暫存區資料夾字串，轉交download，見download</p></td>
+            <td class="description last"><p>輸入下載暫存區資料夾字串，轉交download，見download；給了而無效或opt非一般物件即reject(<code>ftpSyncToLocal: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character</code>或<code>ftpSyncToLocal: invalid opt: must be a readable object</code>)，先於建立本機資料夾與列舉</p></td>
         </tr>
 
     
@@ -8405,7 +8957,7 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line279">line 279</a>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line331">line 331</a>
     </li></ul></dd>
     
 
@@ -8776,7 +9328,7 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Tue Dec 01 2026 21:45:41 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 02 2026 04:49:34 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>
