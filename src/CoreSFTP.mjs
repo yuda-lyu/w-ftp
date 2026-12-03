@@ -14,8 +14,8 @@ import getFileName from 'wsemi/src/getFileName.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
-import ot from 'dayjs'
 import SFTPClient from 'ssh2-sftp-client'
+import { ms2time } from './timeField.mjs'
 import sepTreeFolders from './sepTreeFolders.mjs'
 import ftpSyncToLocal from './ftpSyncToLocal.mjs'
 import ftpSyncToRemote from './ftpSyncToRemote.mjs'
@@ -204,11 +204,8 @@ function CoreSFTP(opt = {}) {
         //add
         res = map(res, (v) => {
             // console.log('v', v)
-            let d
-            d = ot(v.accessTime)
-            v.atime = d.format('YYYY-MM-DDTHH:mm:ssZ') //添加UTC存取時間, 為UTC不須再轉
-            d = ot(v.modifyTime)
-            v.mtime = d.format('YYYY-MM-DDTHH:mm:ssZ') //添加UTC修改時間, 為UTC不須再轉
+            v.atime = ms2time(v.accessTime) //本機時間之存取時間字串, 伺服器未回報時間者為''
+            v.mtime = ms2time(v.modifyTime) //本機時間之修改時間字串, 伺服器未回報時間者為''
             v.isFolder = ftpIsFolderCore(v)
             return v
         })
@@ -377,11 +374,8 @@ function CoreSFTP(opt = {}) {
                 // isSymbolicLink: false, // true if object is a symbolic link
                 // isFIFO: false, // true if object is a FIFO
                 // isSocket: false // true if object is a socket
-                let d
-                d = ot(res.accessTime)
-                let atime = d.format('YYYY-MM-DDTHH:mm:ssZ') //添加UTC存取時間, 為UTC不須再轉
-                d = ot(res.modifyTime)
-                let mtime = d.format('YYYY-MM-DDTHH:mm:ssZ') //添加UTC修改時間, 為UTC不須再轉
+                let atime = ms2time(res.accessTime) //本機時間之存取時間字串, 伺服器未回報時間者為''
+                let mtime = ms2time(res.modifyTime) //本機時間之修改時間字串, 伺服器未回報時間者為''
                 file = {
                     ...res,
                     atime,

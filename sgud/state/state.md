@@ -48,6 +48,13 @@
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫已發布版與目前 `src`)皆 101 通過.該下游若自行以列舉名稱組本機路徑,本庫之檢查涵蓋不到(README 已寫使用端須自行檢查).
 - **最近一次驗證**:2026-11-29(本機 Windows 11、Node 24.22.1、wsemi 1.9.86):全套 897 案,896 通過、1 略過(實機跨磁碟案,本機單碟);修前紅與變異(第 728 項 19 個植入全殺;第 716 項 123 個)見規則帳本;eslint 0、`.jsdoc` 實跑無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定正常同步與上傳、敵意名稱拒絕如預期;尚未發布.
 
+## 時間欄位與日期處理(排程第 846 項)
+
+- **現況**:規則 R-TM-01～R-TM-03、R-MLST-01 皆已實作(見 `sgud/rule/rulebook.md`),2026-12-04,尚未發布.`dayjs` 已自 `package.json` 移除,wsemi 依賴下限 `^1.9.97`;時間欄位字串化集中於 `src/timeField.mjs`:`MLST` `modify` 不經本機時間,無法解析之時間值(含 SFTP 缺時間屬性)一律 `''`;`MLST` 事實解析集中於 `src/parseMlst.mjs`(RFC 3659).有效值之輸出同改前.README〈Breaking changes〉已列(Next release after 1.0.95);`./dist` 已以既有建置腳本重建.
+- **測試**:`test/unit-time-field.test.mjs`、`test/unit-parse-mlst.test.mjs`、`test/api-time-fields.test.mjs`(子行程夾具 `test/lib/clientTimeFields.mjs`)、`test/api-mlst-facts.test.mjs`.
+- **已知缺口**:見規則帳本該節〈已知限制〉.`api-ftp-upload-temp`「以串流讀本機檔」之偶發逾時已修(續用上傳改傳小檔;斷言與 `timeLimit` 未動).
+- **最近一次驗證**:2026-12-04(本機 Windows、Node 24.22.1、wsemi 1.9.97):全套 993 案,992 通過、1 略過(實機跨磁碟案,本機單碟),0 失敗,連跑 3 次皆同;變異 27 項殺 26、1 等價;eslint 0;打包檔於乾淨目錄安裝驗證通過.
+
 ## 單次呼叫 opt 之讀取(`getOptReader`;FTP 與 SFTP)
 
 - **現況**:規則 R-OPT-01 已實作(見 `sgud/rule/rulebook.md`;依賴 wsemi 1.9.91 以上):所有公開操作之單次呼叫 opt 經 wsemi `getOptReader(...).read(鍵)` 讀取——`onTrace` 經 `downloadViaTemp.traceOf`、下載之 `fdDownloadTemp` 於 `downloadViaTemp`、兩協定 `syncToLocal`／`syncToRemote` 之 `levelLimit`、`forceOverwriteWhenSync`、`fdDownloadTemp`、`onTrace` 經 `downloadViaTemp.syncOptOf`(不再展開 opt,其他鍵不轉交).依 wsemi 1.9.91 與跨套件規格 V4 丙:opt 須為一般物件、只讀自有屬性;函數、陣列、類別實例、`Map`、自訂原型之物件與已撤銷之 Proxy 各鍵視為未給,某鍵讀取拋錯者該鍵視為未給,皆不拋錯;README〈Connection behavior〉之 Single call options 與 `WFtp.mjs` 各方法之 `opt.opt` JSDoc 已寫明.本庫只用 `.read`(單次呼叫之 `fdDownloadTemp` 例外,見下),無 `opt.debug` 警告出口.

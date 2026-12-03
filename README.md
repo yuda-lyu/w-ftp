@@ -84,6 +84,13 @@ A server decides the names it lists, so a hostile or broken server could report 
 * `ls` does not check names. For FTP the listing parser also trims leading and trailing whitespace and normalizes names to Unicode NFC, so `syncToLocal` requests the trimmed name; SFTP returns the names as the server reports them. If you build local paths from `ls` results yourself, validate each name first.
 
 ## Breaking changes
+Next release after 1.0.95:
+
+* **FTP `stat()`: a `MLST` `modify` value (`YYYYMMDDHHmmss[.sss]`, RFC 3659) is now read as the UTC time it is**, without going through the host's local time. `mtime` used to be wrong when that UTC clock time does not exist in the host time zone (shifted by the daylight saving gap, or by a whole day for a day the zone skipped), and years `0000`–`0099` came out as `1900`–`1999`. A leap second (`23:59:60`) counts as the next second.
+* **A time that cannot be read is now `''`**, like `mtime` when the server sends no `modify`: a `modify` value in another form or with fields outside their range (it used to roll over to another time, or give `'Invalid Date'`), SFTP `atime`/`mtime` when the server reports no times (used to be `'Invalid Date'`), and a time whose local year is outside `0000`–`9999`. Code that checked for `'Invalid Date'` must check for `''`.
+* **FTP: `MLST` facts follow RFC 3659**: fact names and the `type` value are case-insensitive (`Type=File` is a file), `type` and `modify` are found in any position (a `modify` listed first used to be missed), facts repeated with different values are ignored, and the path name is never read as a fact. This changes `stat`, `isFile`, `isFolder`, `download` and the folder checks made by `upload` for servers that use upper case or other orders.
+* `dayjs` is no longer listed in the dependencies of this package; it is installed through `wsemi`.
+
 Next release after 1.0.92:
 
 * **`fdDownloadTemp` is a write target and is no longer replaced by a default when it is invalid.** `WFtp({ fdDownloadTemp })` with a given but invalid value (not a string, an empty string, a string containing `NUL`, a getter that throws) now throws `invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`; `download(..., { fdDownloadTemp })` and `syncToLocal(..., { fdDownloadTemp })` reject with the same text prefixed by `ftpDownload: ` or `ftpSyncToLocal: `, before any local folder is created and before anything is sent. They used to fall back to the instance folder or `./_wftpDownloadTemp` silently. `undefined` and `null` still mean "not given".

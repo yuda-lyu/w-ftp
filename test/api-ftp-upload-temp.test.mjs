@@ -159,7 +159,10 @@ describe('api-ftp-upload-temp', function() {
         assertOldKept(c, '不讀數據')
         let n = ps.length
         stall = false
-        await reuse(ftp, c)
+        //續用改傳小檔: 本案之48MiB只供背壓斷言, 以它續傳時於並行負載下會超過timeLimit(2000毫秒)而偶發失敗
+        let cSmall = { ...c, fpLocal: `${path.dirname(c.fpLocal)}/small.bin`, fresh: genBytes(100000, 9) }
+        fs.writeFileSync(cSmall.fpLocal, cSmall.fresh)
+        await reuse(ftp, cSmall)
         assert.strict.deepEqual(ps.length, n, '逾時後不再通知進度')
         assert.strict.deepEqual(un.list, [])
         un.stop()

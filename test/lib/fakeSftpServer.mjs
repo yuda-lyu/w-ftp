@@ -71,6 +71,7 @@ let versionWithPosixRename = (() => {
  * @param {Function} [opt.hooks.WRITE] 輸入WRITE攔截函數，收到{ client, path, offset, len, respond, fail }，呼叫respond()寫入並回應OK、fail()回傳失敗；可不呼叫(模擬停滯)、或以client.end()斷線
  * @param {Function} [opt.hooks.STAT] 輸入STAT與LSTAT攔截函數，收到{ client, path, respond, fail }，呼叫respond()即依原版回應、fail()回傳失敗；可延後呼叫(模擬停滯於查詢遠端檔案資訊)
  * @param {Function} [opt.hooks.statSize] 輸入STAT與LSTAT回報大小之改寫函數，收到(實際大小, 客戶端路徑)回傳回報大小(FSTAT不改寫)，供模擬遠端回報大小與實際傳輸大小不符
+ * @param {Function} [opt.hooks.attrs] 輸入STAT、LSTAT與READDIR回報屬性之改寫函數，收到(屬性物件, 客戶端路徑或檔名)回傳回報之屬性物件，供模擬不回報時間屬性(無atime、mtime)之伺服器
  * @param {Function} [opt.hooks.RENAME] 輸入RENAME與posix-rename攔截函數，收到{ client, from, to, posix, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
  * @param {Function} [opt.hooks.REMOVE] 輸入REMOVE攔截函數，收到{ client, path, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
  * @param {Function} [opt.hooks.AUTH] 輸入認證攔截函數，收到{ method, n }(n為第幾條連線，自1起)；回傳false即拒絕認證(模擬重新連線被拒)，回傳Promise則待其resolve後照原版處理(模擬認證停滯)
@@ -193,6 +194,9 @@ let fakeSftpServer = async(opt = {}) => {
                     let attrs = toAttrs(fs.statSync(toReal(p)))
                     if (typeof hooks.statSize === 'function' && fs.statSync(toReal(p)).isFile()) {
                         attrs.size = hooks.statSize(attrs.size, p)
+                    }
+                    if (typeof hooks.attrs === 'function') {
+                        attrs = hooks.attrs(attrs, p)
                     }
                     sftp.attrs(id, attrs)
                 }
@@ -397,7 +401,7 @@ let fakeSftpServer = async(opt = {}) => {
                     return {
                         filename: name,
                         longname: `${mark}rw-r--r-- 1 user user ${stat.size} Jan 1 00:00 ${name}`,
-                        attrs: toAttrs(stat),
+                        attrs: typeof hooks.attrs === 'function' ? hooks.attrs(toAttrs(stat), name) : toAttrs(stat),
                     }
                 })
                 sftp.name(id, names)

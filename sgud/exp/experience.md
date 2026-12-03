@@ -95,5 +95,10 @@
 - **`rd.strict` 把 `null` 視為未給**:改前 `transportation: null` 為無效(lodash `get` 之預設值只補 `undefined`),換成 `rd.strict('transportation', 'FTP', …)` 即使 `null` 改取 `FTP`.首輪因任務書〈不得改變〉列「本輪未列之 opt 鍵之處置」,於 `rd.strict` 之外加 `rd.read(key) === null` 補回拒絕;最末輪主控裁定依 V5 改為未給,補拒已移除,`api-error-echo` 之 `null` 案改為「不拋錯」並新增 `api-transportation-default`(真實 `WFtp` 經假 FTP 伺服器,證 `null` 走 FTP 協定而非只「不拋錯」).教訓:「不拋錯」不證明取到正確之預設,預設值之案須以可觀察之協定行為(伺服器收到 USER/PASS、`pwd` 回傳形狀)斷言.
 - **讀取拋錯之存取器的處置因讀法而異**:`hostname`、`username`、`password`、`transportation`、`fdDownloadTemp` 以 `rd.strict` 拋該鍵之固定訊息(原先 lodash `get` 會把存取器之原錯誤原樣拋出,含其訊息);`port`、`timeLimit` 以 `rd.read` 得 `undefined` 而取預設(原先亦是原錯誤拋出).兩者皆屬訊息或處置改變,已列 README〈Breaking changes〉.
 - **以 `pwd` 往返作「此前之指令皆已到伺服器」之順序界線時,SFTP 之 `pwd` 會送 `REALPATH '.'`**:FTP 為 `PWD` 指令;斷言「拒絕時未送任何東西」須扣除界線自身(`test/lib/connTestKit.mjs` 之 `sentSince`).
+- **時間字串經本機時間往返再改偏移,於夏令空窗會錯**:把 UTC 時刻字串交給 `dayjs`(以本機時間解析)再附 `+00:00`,時刻落在本機空窗時進位一小時(Apia 整日跳過者偏一天),台北與 UTC 主機測不出;時區敏感之案須含有夏令時間與整日跳過之時區(紐約、倫敦、Lord_Howe 半小時、Apia),以子行程 `env.TZ` 指定並斷言 `getTimezoneOffset`(第 846 項,規則 R-TM-02).
+- **V8 對 ISO 字串之越界日期自行進位、越界時分則回 Invalid Date**:`2024-02-30T…+00:00` 照常解析為 3 月 1 日;要區分「是否驗欄位範圍」之護欄案須用越界之時(如 25 時),用 2 月 30 日者對該變異為等價(第 846 項,變異 M13).
+- **偶發逾時先量「被限時之操作」實際耗時,再以限速替身決定性重現**:「以串流讀本機檔」案之續用上傳(48 MiB、`timeLimit` 2000 毫秒)平時只要 0.15～0.25 秒,本機並行跑全套重現不出;在鏡像副本把假伺服器之收資料速度限到數 MB/s,即以同一訊息 `ftpUploadCore timeout[2000]` 失敗,改傳小檔後通過.被測的是「實例可續用」,續用資料量應與該案要驗的背壓脫鉤.
+- **`dayjs(undefined)` 是「現在」**:把可能缺值之時間直接交給 `dayjs`,缺值會變成當下時刻而非失敗;格式化前先以 `Number.isFinite` 守門(SFTP 缺時間屬性時 ssh2-sftp-client 給 `NaN`).
+- **`dayjs` 之 `Z` 偏移取整至 15 分鐘**:歷史時刻(台北 LMT +08:06 等)之字串與實際時刻差數分鐘;多時區案不要用 1972 年以前之時刻作期望值(只在 UTC 斷言年份 0050).
 - **改完檔後用腳本核對換行,不靠 `grep -c $'\r$'`**:本輪一個測試檔於後續編輯後整檔變成 LF、另一檔有 3 行為 LF(`eslint --fix` 新產生之行),`grep -c` 於同一工作階段先後給出相反結果而不可靠;以 Node 逐行統計 CRLF／LF(`./tmp/ft795/eol.mjs`,不入庫)後以 Write 寫之腳本統一為 CRLF;原因(Edit 或 `--fix`)未釐清,只記觀察.
 

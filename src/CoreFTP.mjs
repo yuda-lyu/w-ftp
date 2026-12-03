@@ -3,7 +3,6 @@ import fs from 'fs'
 import { Transform } from 'stream'
 import get from 'lodash-es/get.js'
 import map from 'lodash-es/map.js'
-import each from 'lodash-es/each.js'
 import size from 'lodash-es/size.js'
 import genPm from 'wsemi/src/genPm.mjs'
 import cint from 'wsemi/src/cint.mjs'
@@ -12,15 +11,14 @@ import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isnum from 'wsemi/src/isnum.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
-import sep from 'wsemi/src/sep.mjs'
-import strleft from 'wsemi/src/strleft.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
 import getFileName from 'wsemi/src/getFileName.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
-import ot from 'dayjs'
 import Jsftp from 'jsftp'
+import parseMlst from './parseMlst.mjs'
+import { listMs2time, modify2time } from './timeField.mjs'
 import sepTreeFolders from './sepTreeFolders.mjs'
 import ftpSyncToLocal from './ftpSyncToLocal.mjs'
 import ftpSyncToRemote from './ftpSyncToRemote.mjs'
@@ -234,27 +232,6 @@ function CoreFTP(opt = {}) {
     }
 
 
-    function ftpMsToTime(ms) {
-        let mtime = ''
-        if (!isnum(ms) && !isestr(ms)) {
-            return mtime
-        }
-        try {
-            // console.log('t0', ms)
-            let d = ot(ms)
-            let t = d.format('YYYY-MM-DDTHH:mm:ss')
-            // console.log('t1', t)
-            t = `${t}+00:00` //添加格林威治時間
-            // console.log('t2', t)
-            d = ot(t)
-            mtime = d.format('YYYY-MM-DDTHH:mm:ssZ') //添加UTC時間
-            // console.log('t3', mtime)
-        }
-        catch (err) {}
-        return mtime
-    }
-
-
     async function ftpLs(fdRemote = '.', optCall = {}) {
 
         //check
@@ -280,7 +257,7 @@ function CoreFTP(opt = {}) {
             })
 
         res = map(res, (v) => {
-            v.mtime = ftpMsToTime(v.time)
+            v.mtime = listMs2time(v.time)
             v.size = cint(v.size)
             v.isFolder = ftpIsFolderCore(v)
             return v
@@ -465,23 +442,11 @@ function CoreFTP(opt = {}) {
         }
 
         //parse rmlst
-        let cft = (text) => {
-            let s = sep(text, ';')
-            let r = ''
-            each(s, (v) => {
-                if (strleft(v, 7) === 'modify=') {
-                    let ss = sep(v, '=')
-                    r = get(ss, 1, '')
-                }
-            })
-            return r
-        }
         if (true) {
-            let text = get(rmlst, 'text', '')
-            let isFolder = text.indexOf('type=dir;') >= 0
-            let isFile = text.indexOf('type=file;') >= 0
-            let imtime = cft(text)
-            let mtime = ftpMsToTime(imtime)
+            let facts = parseMlst(get(rmlst, 'text', ''))
+            let isFolder = facts.type === 'dir'
+            let isFile = facts.type === 'file'
+            let mtime = modify2time(facts.modify)
             r = {
                 ...r,
                 rmlst,
@@ -1054,7 +1019,7 @@ function CoreFTP(opt = {}) {
         let isFile = async (fp) => {
             try {
                 let r = await cmd('mlst', fp)
-                return get(r, 'text', '').indexOf('type=file;') >= 0
+                return parseMlst(get(r, 'text', '')).type === 'file'
             }
             catch (err) {
                 if (get(err, 'code') !== 500 && get(err, 'code') !== 502) {
@@ -1081,7 +1046,7 @@ function CoreFTP(opt = {}) {
                     let b = false
                     try {
                         let r = await cmd('mlst', fd)
-                        b = get(r, 'text', '').indexOf('type=dir;') >= 0
+                        b = parseMlst(get(r, 'text', '')).type === 'dir'
                     }
                     catch (err) {
                         if (!isReply(err)) {

@@ -91,6 +91,7 @@ async function quit(opt = {}) {
 /**
  * 遍歷伺服器上指定資料夾內檔案清單資訊
  *
+ * 時間欄位(FTP之mtime、SFTP之atime與mtime)為主機本機時間字串'YYYY-MM-DDTHH:mm:ssZ'，無法解析者(含SFTP伺服器未回報時間屬性)為''；FTP之列表時刻視為格林威治時間。
  * 以WFtp之opt.timeLimit計時，到時reject(`ftpLs timeout[timeLimit]`)並銷毀本次所用之連線；控制連線於回覆前中斷即reject(`ftpLs: the connection to the server is closed (<code>)`)。下一個操作自動重新連線(SFTP限由本套件銷毀者)。
  * fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線前reject(FTP `ftpLs: invalid fdRemote: must not contain control characters`，SFTP `ftpLs: invalid fdRemote: must not contain a NUL character`)；FTP另拒首尾含空白(String.prototype.trim之定義)者(`ftpLs: invalid fdRemote: must not start or end with whitespace characters`)，見README之Path and argument safety。
  *
@@ -443,6 +444,7 @@ async function syncToRemote(fdLocal, fdRemote, cbProcess, opt = {}) {
 /**
  * 取得伺服器指定檔案資訊
  *
+ * FTP以MLST與SIZE查詢: isFile、isFolder取type事實(file、dir)，mtime取modify事實(RFC 3659之UTC時刻)，事實名稱與type值不分大小寫、位置不拘，重複而值不同者視為缺；時間欄位為主機本機時間字串'YYYY-MM-DDTHH:mm:ssZ'，缺modify或無法解析(非14位數字之時刻、欄位超出範圍；SFTP伺服器未回報時間屬性)者為''。
  * fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線之前reject(FTP `ftpStat: invalid fpRemote: must not contain control characters`，SFTP `ftpStat: invalid fpRemote: must not contain a NUL character`)；FTP另拒首尾含空白者(`ftpStat: invalid fpRemote: must not start or end with whitespace characters`)，見README之Path and argument safety。
  *
  * @param {String} opt.fpRemote 輸入伺服器上指定檔案字串
