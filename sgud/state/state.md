@@ -48,12 +48,12 @@
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫已發布版與目前 `src`)皆 101 通過.該下游若自行以列舉名稱組本機路徑,本庫之檢查涵蓋不到(README 已寫使用端須自行檢查).
 - **最近一次驗證**:2026-11-29(本機 Windows 11、Node 24.22.1、wsemi 1.9.86):全套 897 案,896 通過、1 略過(實機跨磁碟案,本機單碟);修前紅與變異(第 728 項 19 個植入全殺;第 716 項 123 個)見規則帳本;eslint 0、`.jsdoc` 實跑無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定正常同步與上傳、敵意名稱拒絕如預期;尚未發布.
 
-## 時間欄位與日期處理(排程第 846 項)
+## 時間欄位與日期處理(排程第 846、866 項)
 
-- **現況**:規則 R-TM-01～R-TM-03、R-MLST-01 皆已實作(見 `sgud/rule/rulebook.md`),2026-12-04,尚未發布.`dayjs` 已自 `package.json` 移除,wsemi 依賴下限 `^1.9.97`;時間欄位字串化集中於 `src/timeField.mjs`:`MLST` `modify` 不經本機時間,無法解析之時間值(含 SFTP 缺時間屬性)一律 `''`;`MLST` 事實解析集中於 `src/parseMlst.mjs`(RFC 3659).有效值之輸出同改前.README〈Breaking changes〉已列(Next release after 1.0.95);`./dist` 已以既有建置腳本重建.
-- **測試**:`test/unit-time-field.test.mjs`、`test/unit-parse-mlst.test.mjs`、`test/api-time-fields.test.mjs`(子行程夾具 `test/lib/clientTimeFields.mjs`)、`test/api-mlst-facts.test.mjs`.
+- **現況**:規則 R-TM-01～R-TM-03、R-MLST-01 皆已實作(見 `sgud/rule/rulebook.md`).第 846 項已含於 1.0.96;第 866 項(2026-12-04)尚未發布:`src/timeField.mjs` 之本機時間字串改經 wsemi `date2str`,`src` 不再匯入 `dayjs`(`./dist` 亦不再內嵌),wsemi 依賴下限 `^1.9.98`;歷史偏移(非 15 分倍數,多為 1972 年以前)之字串改為所指時刻正確,現今時間之輸出不變;`listMs2time` 取本機欄位仍以 getter 轉寫(wsemi 無對應函數,帳本 R-TM-01).`MLST` `modify` 不經本機時間,無法解析之時間值(含 SFTP 缺時間屬性)一律 `''`;`MLST` 事實解析集中於 `src/parseMlst.mjs`(RFC 3659).README〈Breaking changes〉已列(Next release after 1.0.96);`./dist` 已以既有建置腳本重建.
+- **測試**:`test/unit-time-field.test.mjs`(子行程夾具 `test/lib/runTimeField.mjs`)、`test/unit-parse-mlst.test.mjs`、`test/api-time-fields.test.mjs`(子行程夾具 `test/lib/clientTimeFields.mjs`)、`test/api-mlst-facts.test.mjs`.
 - **已知缺口**:見規則帳本該節〈已知限制〉.`api-ftp-upload-temp`「以串流讀本機檔」之偶發逾時已修(續用上傳改傳小檔;斷言與 `timeLimit` 未動).
-- **最近一次驗證**:2026-12-04(本機 Windows、Node 24.22.1、wsemi 1.9.97):全套 993 案,992 通過、1 略過(實機跨磁碟案,本機單碟),0 失敗,連跑 3 次皆同;變異 27 項殺 26、1 等價;eslint 0;打包檔於乾淨目錄安裝驗證通過.
+- **最近一次驗證**:2026-12-04(本機 Windows、Node 24.22.1、wsemi 1.9.98,第 866 項):變異 14 項全殺;改前改後對拍差異只在歷史偏移;eslint 0、`.jsdoc` 實跑無 ERROR;打包檔於乾淨目錄安裝驗證通過;全套 1003 案,1002 通過、1 略過(實機跨磁碟案,本機單碟),0 失敗.
 
 ## 單次呼叫 opt 之讀取(`getOptReader`;FTP 與 SFTP)
 

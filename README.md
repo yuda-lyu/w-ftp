@@ -84,6 +84,11 @@ A server decides the names it lists, so a hostile or broken server could report 
 * `ls` does not check names. For FTP the listing parser also trims leading and trailing whitespace and normalizes names to Unicode NFC, so `syncToLocal` requests the trimmed name; SFTP returns the names as the server reports them. If you build local paths from `ls` results yourself, validate each name first.
 
 ## Breaking changes
+Next release after 1.0.96:
+
+* **Times with a historical offset that is not a multiple of 15 minutes now name the exact instant.** `mtime` (FTP `ls` and `stat`) and `atime`/`mtime` (SFTP `ls` and `stat`) are formatted by `date2str` of [wsemi](https://github.com/yuda-lyu/wsemi): the offset is rounded to the nearest minute instead of to 15 minutes, and the clock fields follow that offset. This only affects hosts whose time zone had such an offset at that time, such as local mean time (mostly before 1972; `Pacific/Kiritimati` until October 1979): on a New York host, `1850-01-01T00:00:00Z` used to come out as `1849-12-31T19:03:58-05:00` (nearly 4 minutes off) and is now `1849-12-31T19:04:00-04:56`. Current offsets are all multiples of 15 minutes, so current times are unchanged.
+* `wsemi` 1.9.98 or later is required. The package no longer imports `dayjs`, and the built file in `dist` no longer contains it.
+
 Next release after 1.0.95:
 
 * **FTP `stat()`: a `MLST` `modify` value (`YYYYMMDDHHmmss[.sss]`, RFC 3659) is now read as the UTC time it is**, without going through the host's local time. `mtime` used to be wrong when that UTC clock time does not exist in the host time zone (shifted by the daylight saving gap, or by a whole day for a day the zone skipped), and years `0000`–`0099` came out as `1900`–`1999`. A leap second (`23:59:60`) counts as the next second.

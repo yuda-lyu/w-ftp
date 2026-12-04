@@ -23,6 +23,7 @@ let main = async () => {
         ftpLs: {},
         sftpStat: {},
         sftpStatNoattr: {},
+        sftpStatLmt: {},
         sftpLs: {},
     }
 
@@ -43,6 +44,8 @@ let main = async () => {
     out.sftpStat = { atime: st.atime, mtime: st.mtime }
     let stNo = await sftp.stat('./noattr.txt')
     out.sftpStatNoattr = { atime: stNo.atime, mtime: stNo.mtime }
+    let stLmt = await sftp.stat('./lmt1971.txt')
+    out.sftpStatLmt = { atime: stLmt.atime, mtime: stLmt.mtime }
     for (let f of await sftp.ls('.')) {
         out.sftpLs[f.name] = { atime: f.atime, mtime: f.mtime }
     }
