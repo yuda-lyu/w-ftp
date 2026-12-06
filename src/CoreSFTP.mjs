@@ -7,6 +7,7 @@ import map from 'lodash-es/map.js'
 import genPm from 'wsemi/src/genPm.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isnum from 'wsemi/src/isnum.mjs'
@@ -24,6 +25,7 @@ import uploadViaTemp from './uploadViaTemp.mjs'
 import connKeeper from './connKeeper.mjs'
 import chkRemoteArg from './chkRemoteArg.mjs'
 import readConnOpt from './readConnOpt.mjs'
+import callUserCb from './callUserCb.mjs'
 
 
 //msgNotFolder, cwd之目標不存在或非資料夾時之固定訊息
@@ -266,8 +268,8 @@ function CoreSFTP(opt = {}) {
     async function ftpMkdir(fpRemote, optCall = {}) {
         //輸入為檔案路徑, 會解析出父資料夾並進行逐層創建
 
-        //check, 整個輸入(含不送出之檔名段)皆檢查
-        chkRemoteArg.sftp(fpRemote, 'ftpMkdir', 'fpRemote')
+        //check, 必填: 須為非空之原始字串(未給與非字串一律拒, 不再回ok而不做事; 規則R-ARG-07), 整個輸入(含不送出之檔名段)皆檢查
+        chkRemoteArg.sftpReq(fpRemote, 'ftpMkdir', 'fpRemote')
 
         //sepTreeFolders
         let sstf = sepTreeFolders(fpRemote)
@@ -306,10 +308,7 @@ function CoreSFTP(opt = {}) {
         if (keeper.current() === null) {
             return Promise.reject(connKeeper.msgNotInit)
         }
-        if (!isestr(fpRemote)) {
-            return Promise.reject(`ftpCwd: fpRemote is not an effective string`)
-        }
-        chkRemoteArg.sftp(fpRemote, 'ftpCwd', 'fpRemote')
+        chkRemoteArg.sftpReq(fpRemote, 'ftpCwd', 'fpRemote') //必填(非空字串), 訊息與其他入口同一格式
 
         let trace = downloadViaTemp.traceOf(optCall)
         let link = await keeper.acquire('ftpCwd', trace)
@@ -399,7 +398,7 @@ function CoreSFTP(opt = {}) {
 
 
     async function ftpStateTar(fpRemote, optCall = {}) {
-        chkRemoteArg.sftp(fpRemote, 'ftpStat', 'fpRemote')
+        chkRemoteArg.sftpReq(fpRemote, 'ftpStat', 'fpRemote')
         let trace = downloadViaTemp.traceOf(optCall)
         let link = await keeper.acquire('ftpStat', trace)
         return statOn(link, rp(fpRemote), fpRemote, { op: 'ftpStat', limit: timeLimit, trace })
@@ -616,9 +615,10 @@ function CoreSFTP(opt = {}) {
         //check, 先於建立本機資料夾與任何連線操作
         chkRemoteArg.sftp(fpRemote, 'ftpDownload', 'fpRemote')
 
-        //fpLocal
-        if (!isestr(fpLocal)) {
-            pm.reject(`ftpDownload: invalid fpLocal: must be a non-empty string`)
+        //fpLocal, 須為不含NUL之非空字串(wsemi chkPath, 與fs系函數之路徑檢查同一判定), 先於建立本機資料夾與任何連線操作
+        let msg = chkPath(fpLocal, 'fpLocal')
+        if (msg !== '') {
+            pm.reject(`ftpDownload: ${msg}`)
             return pm
         }
 
@@ -745,11 +745,11 @@ function CoreSFTP(opt = {}) {
                             // 1376256 32768 1384928
                             // 1384928 8672 1384928
 
-                            //cbProcess, 逾時後不再通知
+                            //cbProcess, 逾時後不再通知; 回調之同步拋錯與rejected promise皆忽略(經callUserCb; 此處為ssh2之step回調, 拋錯會成為未捕捉之例外、rejection會成為unhandledRejection而使行程中止)
                             if (isfun(cbProcess) && ctl.active()) {
                                 let r = total_transferred / total * 100
                                 // console.log(`receving... ${dig((r), 1)}%`)
-                                cbProcess({
+                                callUserCb(cbProcess, {
                                     progress: r,
                                     name: getFileName(fpLocal),
                                     fpRemote,
@@ -815,19 +815,16 @@ function CoreSFTP(opt = {}) {
             put: (fpTemp, active) => {
                 //sftpPutFile, 寫入遠端暫存名
                 return sftpPutFile(link.client, fpLocal, fpTemp, active, (sent) => {
-                    //cbProcess, 逾時後連線已銷毀、寫入不再成功而不再通知; 回調拋錯忽略
+                    //cbProcess, 逾時後連線已銷毀、寫入不再成功而不再通知; 回調之同步拋錯與rejected promise皆忽略(經callUserCb)
                     if (isfun(cbProcess) && fileSize > 0) {
                         let r = sent / fileSize * 100
                         // console.log(`sending... ${dig((r), 1)}%`)
-                        try {
-                            cbProcess({
-                                progress: r,
-                                name: getFileName(fpLocal),
-                                fpRemote,
-                                fpLocal,
-                            })
-                        }
-                        catch (err) {}
+                        callUserCb(cbProcess, {
+                            progress: r,
+                            name: getFileName(fpLocal),
+                            fpRemote,
+                            fpLocal,
+                        })
                     }
                 })
             },
@@ -991,11 +988,11 @@ function CoreSFTP(opt = {}) {
         download: ftpDownload,
         upload: ftpUpload,
         syncToLocal: async (fdRemote, fdLocal, cbProcess, opt = {}) => {
-            chkRemoteArg.sftp(fdRemote, 'ftpSyncToLocal', 'fdRemote') //先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
+            chkRemoteArg.sftpReq(fdRemote, 'ftpSyncToLocal', 'fdRemote') //必填, 先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
             return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...downloadViaTemp.syncOptOf(opt, 'ftpSyncToLocal'), ftpLs, ftpDownload }) //比照CoreFTP轉交opt(原版未轉交, levelLimit等皆被忽略); opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01); fdDownloadTemp為寫入目標, 給了而無效即拒, 先於建立本機資料夾(規則R-OPT-03)
         },
         syncToRemote: async (fdLocal, fdRemote, cbProcess, opt = {}) => {
-            chkRemoteArg.sftp(fdRemote, 'ftpSyncToRemote', 'fdRemote') //本機檔名不可能含NUL(檔案系統不允許), 無須另檢本機組出之路徑
+            chkRemoteArg.sftpReq(fdRemote, 'ftpSyncToRemote', 'fdRemote') //必填(漏給時不得使本機檔全部上傳至遠端目前資料夾); 本機檔名不可能含NUL(檔案系統不允許), 無須另檢本機組出之路徑
             return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...downloadViaTemp.syncOptOf(opt), ftpLs, ftpUpload }) //比照CoreFTP轉交opt(原版未轉交); 同syncToLocal(規則R-OPT-01)
         },
         stat: ftpStateTar,

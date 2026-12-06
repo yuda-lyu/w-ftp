@@ -1,6 +1,7 @@
 import get from 'lodash-es/get.js'
 import each from 'lodash-es/each.js'
 import ispint from 'wsemi/src/ispint.mjs'
+import isestr from 'wsemi/src/isestr.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import getFileName from 'wsemi/src/getFileName.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
@@ -12,6 +13,11 @@ function ftpTreeFolder(fd, ftpLs, opt = {}) {
     //check
     if (!isfun(ftpLs)) {
         return Promise.reject(`ftpLs is not a function`)
+    }
+
+    //check fd, 必填之遠端資料夾須為非空字串(規則R-ARG-07): 未給時ftpLs會改列目前資料夾, 而組出之路徑為'undefined/名稱'與其他路徑比對不上
+    if (!isestr(fd)) {
+        return Promise.reject(`ftpTreeFolder: invalid fd: must be a non-empty string`)
     }
 
     //checkName, 呼叫端給之名稱檢查(不合即拋錯), 必填: 伺服器回報之名稱須經檢查才組成路徑

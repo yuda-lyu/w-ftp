@@ -12,6 +12,7 @@ describe('unit-remote-arg-entries', function() {
     //ops, 各協定之公開操作表: params為參數名全集; checks為頂層檢查[參數(或建構設定之變數), 操作名, 訊息中之名稱, FTP之檢查函數(省略為ftpPath)]; delegate為委派之函數與參數;
     //  assign為須沿用檢查回傳值者(該值會經字串串接送出, 檢查之值即送出之值)
     //  FTP之遠端路徑以ftpPath(控制字元與首尾空白)、會建立資料夾者以ftpPathDirs(另含資料夾段結尾空白)檢查, 帳號密碼只以ftp檢查控制字元; SFTP一律sftp
+    //  必填之遠端路徑(無預設值者: syncToLocal、syncToRemote之fdRemote, cwd、stat、mkdir之fpRemote; isFile、isFolder委派stat)改用*Req版本(非空原始字串, 兩協定一致, 規則R-ARG-07; mkdir自第951項續輪起): FTP為ftpPathReq、ftpPathDirsReq, SFTP為sftpReq
     let ops = (m) => ({
         conn: { params: ['optCall'], checks: m === 'ftp' ? [['username', 'ftpConn', 'opt.username', 'ftp'], ['password', 'ftpConn', 'opt.password', 'ftp']] : [] },
         quit: { params: ['optCall'], checks: [] },
@@ -19,12 +20,12 @@ describe('unit-remote-arg-entries', function() {
         isFile: { params: ['fpRemote', 'optCall'], checks: [], delegate: ['ftpStateTar', 'fpRemote'] },
         isFolder: { params: ['fpRemote', 'optCall'], checks: [], delegate: ['ftpStateTar', 'fpRemote'] },
         download: { params: ['fpRemote', 'fpLocal', 'cbProcess', 'optCall'], checks: [['fpRemote', 'ftpDownload', 'fpRemote']] },
-        upload: { params: ['fpLocal', 'fpRemote', 'cbProcess', 'optCall'], checks: [['fpRemote', 'ftpUpload', 'fpRemote', 'ftpPathDirs']] },
-        syncToLocal: { params: ['fdRemote', 'fdLocal', 'cbProcess', 'opt'], checks: [['fdRemote', 'ftpSyncToLocal', 'fdRemote']], assign: m === 'ftp' },
-        syncToRemote: { params: ['fdLocal', 'fdRemote', 'cbProcess', 'opt'], checks: [['fdRemote', 'ftpSyncToRemote', 'fdRemote', 'ftpPathDirs']], assign: m === 'ftp' },
-        stat: { params: ['fpRemote', 'optCall'], checks: [['fpRemote', 'ftpStat', 'fpRemote']], assign: m === 'ftp' },
-        mkdir: { params: ['fpRemote', 'optCall'], checks: [['fpRemote', 'ftpMkdir', 'fpRemote', 'ftpPathDirs']] },
-        cwd: { params: ['fpRemote', 'optCall'], checks: [['fpRemote', 'ftpCwd', 'fpRemote']], assign: m === 'ftp' },
+        upload: { params: ['fpLocal', 'fpRemote', 'cbProcess', 'optCall'], checks: [['fpRemote', 'ftpUpload', 'fpRemote', m === 'ftp' ? 'ftpPathDirs' : undefined]] },
+        syncToLocal: { params: ['fdRemote', 'fdLocal', 'cbProcess', 'opt'], checks: [['fdRemote', 'ftpSyncToLocal', 'fdRemote', m === 'ftp' ? 'ftpPathReq' : 'sftpReq']], assign: m === 'ftp' },
+        syncToRemote: { params: ['fdLocal', 'fdRemote', 'cbProcess', 'opt'], checks: [['fdRemote', 'ftpSyncToRemote', 'fdRemote', m === 'ftp' ? 'ftpPathDirsReq' : 'sftpReq']], assign: m === 'ftp' },
+        stat: { params: ['fpRemote', 'optCall'], checks: [['fpRemote', 'ftpStat', 'fpRemote', m === 'ftp' ? 'ftpPathReq' : 'sftpReq']], assign: m === 'ftp' },
+        mkdir: { params: ['fpRemote', 'optCall'], checks: [['fpRemote', 'ftpMkdir', 'fpRemote', m === 'ftp' ? 'ftpPathDirsReq' : 'sftpReq']] },
+        cwd: { params: ['fpRemote', 'optCall'], checks: [['fpRemote', 'ftpCwd', 'fpRemote', m === 'ftp' ? 'ftpPathReq' : 'sftpReq']], assign: m === 'ftp' },
         pwd: { params: ['optCall'], checks: [] },
     })
 
@@ -72,7 +73,7 @@ describe('unit-remote-arg-entries', function() {
                 rs.push(`${name}: params differ [${ac.params}]`)
             }
             let got = ac.checks.map((c) => `${c.method}|${c.arg}|${c.op}|${c.name}|${c.first ? 'first' : 'late'}`)
-            let want = ex.checks.map(([arg, op, n, fn]) => `${method === 'ftp' ? (fn || 'ftpPath') : method}|${arg}|${op}|${n}|first`)
+            let want = ex.checks.map(([arg, op, n, fn]) => `${method === 'ftp' ? (fn || 'ftpPath') : (fn || method)}|${arg}|${op}|${n}|first`)
             if (JSON.stringify(got) !== JSON.stringify(want)) {
                 rs.push(`${name}: checks differ actual [${got}] expected [${want}]`)
             }
@@ -216,6 +217,21 @@ describe('unit-remote-arg-entries', function() {
             assert.ok(violations(scanPublicOps(code('ftp'), 'Core'), ex(undefined), 'ftp').length > 0, 'ftp instead of ftpPath')
             assert.ok(violations(scanPublicOps(code('ftpPath'), 'Core'), ex('ftpPathDirs'), 'ftp').length > 0, 'ftpPath instead of ftpPathDirs')
             assert.strict.deepEqual(violations(scanPublicOps(code('ftpPath'), 'Core'), ex(undefined), 'ftp'), [])
+        })
+
+        it('應用必填版本(ftpPathReq、ftpPathDirsReq、sftpReq)之路徑只用不含必填檢查之版本: 被判為違反(規則R-ARG-07)', function() {
+            let ex = (fn) => ({ rm: { params: ['fpRemote', 'optCall'], checks: [['fpRemote', 'ftpRm', 'fpRemote', fn]] } })
+            let code = (fn) => fixture(`chkRemoteArg.${fn}(fpRemote, 'ftpRm', 'fpRemote')\n await keeper.acquire('ftpRm')`)
+            //FTP: ftpPath(缺必填)不得取代ftpPathReq, ftpPathDirs不得取代ftpPathDirsReq
+            assert.ok(violations(scanPublicOps(code('ftpPath'), 'Core'), ex('ftpPathReq'), 'ftp').length > 0, 'ftpPath instead of ftpPathReq')
+            assert.ok(violations(scanPublicOps(code('ftpPathDirs'), 'Core'), ex('ftpPathDirsReq'), 'ftp').length > 0, 'ftpPathDirs instead of ftpPathDirsReq')
+            assert.ok(violations(scanPublicOps(code('ftpPathReq'), 'Core'), ex('ftpPathDirsReq'), 'ftp').length > 0, 'ftpPathReq instead of ftpPathDirsReq')
+            assert.strict.deepEqual(violations(scanPublicOps(code('ftpPathReq'), 'Core'), ex('ftpPathReq'), 'ftp'), [])
+            assert.strict.deepEqual(violations(scanPublicOps(code('ftpPathDirsReq'), 'Core'), ex('ftpPathDirsReq'), 'ftp'), [])
+            //SFTP: sftp(缺必填)不得取代sftpReq
+            assert.ok(violations(scanPublicOps(code('sftp'), 'Core'), ex('sftpReq'), 'sftp').length > 0, 'sftp instead of sftpReq')
+            assert.strict.deepEqual(violations(scanPublicOps(code('sftpReq'), 'Core'), ex('sftpReq'), 'sftp'), [])
+            assert.strict.deepEqual(violations(scanPublicOps(code('sftp'), 'Core'), ex(undefined), 'sftp'), [])
         })
 
         it('正例: 頂層且先於送出之檢查通過', function() {

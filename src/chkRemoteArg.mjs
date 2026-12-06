@@ -1,6 +1,11 @@
+import isestr from 'wsemi/src/isestr.mjs'
+
+
 //本模組為使用者字串(路徑、帳號、密碼)送上伺服器前之檢查(FTP與SFTP共用, 單一擁有者): 兩個Core之各公開操作入口, 與FTP之指令送出點(CoreFTP之guardExecute)皆經此
 //  拒絕訊息為固定詞彙(只含操作名與參數名), 不回顯傳入值; 呼叫端須於送出任何指令與產生任何副作用(含重新連線、建立本機資料夾)之前呼叫
 //  FTP之遠端路徑另拒首尾空白(jsftp整串trim, 路徑尾端被修剪即指向另一檔), 會建立資料夾之操作另拒資料夾段結尾空白(逐層MKD之路徑尾端被修剪)
+//  必填之遠端路徑(無預設值者: syncToLocal、syncToRemote之fdRemote, cwd、stat、isFile、isFolder、mkdir之fpRemote)另以*Req版本檢查(規則R-ARG-07): 須為非空之原始字串(dspec S1, 兩協定一致),
+//  未給、空字串與非字串一律拒(不得讓指令以無參數送出, 或讓同步落到目前資料夾; 亦不對非字串轉字串); 非必填之ls仍依R-ARG-01(非字串轉字串一次後檢查)
 
 
 //hasCtl, 字串是否含C0控制字元(U+0000～U+001F, 含NUL、TAB、LF、CR)或DEL(U+007F);
@@ -91,6 +96,52 @@ function ftpPathDirs(v, op, name) {
 
 
 /**
+ * 檢查必填之遠端路徑參數須為非空之原始字串(dspec 輸入參數之檢測機制 S1; 兩協定一致): 未給(undefined、null)、空字串與非字串
+ * (數字、布林、物件、陣列、具toString之物件、包裝字串、符號)一律拋出固定訊息, 不回顯傳入值, 且不對傳入值轉字串(檢查之值即使用之值)
+ *
+ * @param {*} v 輸入待檢查之值
+ * @param {String} op 輸入操作名稱字串, 供固定訊息使用
+ * @param {String} name 輸入參數名稱字串, 供固定訊息使用
+ */
+function must(v, op, name) {
+    if (!isestr(v)) {
+        let msg = `${op}: invalid ${name}: must be a non-empty string`
+        throw msg
+    }
+}
+
+
+/**
+ * 檢查必填之FTP遠端路徑: 須為非空之原始字串(must), 其後依ftpPath之規則檢查(控制字元、首尾空白)
+ *
+ * 非字串值(數字、陣列、具toString之物件、包裝字串)一律拒收(第951項前輪曾沿用R-ARG-01轉字串放行, 續輪依主控裁示收嚴); 非必填之ls仍依R-ARG-01
+ *
+ * @param {*} v 輸入待檢查之值
+ * @param {String} op 輸入操作名稱字串
+ * @param {String} name 輸入參數名稱字串
+ * @returns {String} 回傳應送出之值(同ftpPath, 恆為非空字串), 不合者拋出固定訊息字串
+ */
+function ftpPathReq(v, op, name) {
+    must(v, op, name)
+    return ftpPath(v, op, name)
+}
+
+
+/**
+ * 檢查必填且會使本套件逐層建立資料夾之FTP遠端路徑(syncToRemote之fdRemote、mkdir之fpRemote): 須為非空之原始字串(must), 其後依ftpPathDirs之規則檢查
+ *
+ * @param {*} v 輸入待檢查之值
+ * @param {String} op 輸入操作名稱字串
+ * @param {String} name 輸入參數名稱字串
+ * @returns {String} 回傳應送出之值(同ftpPathDirs, 恆為非空字串), 不合者拋出固定訊息字串
+ */
+function ftpPathDirsReq(v, op, name) {
+    must(v, op, name)
+    return ftpPathDirs(v, op, name)
+}
+
+
+/**
  * 檢查syncToRemote由本機檔名組出之遠端路徑(FTP): 控制字元同ftp, 另拒任一段(含檔名)結尾含空白者
  * (該路徑與其逐層資料夾送上伺服器時尾端被修剪)
  *
@@ -132,12 +183,29 @@ function sftp(v, op, name) {
 }
 
 
+/**
+ * 檢查必填之SFTP遠端路徑: 須為非空之原始字串(must), 其後依sftp之規則檢查(僅拒NUL)
+ *
+ * @param {*} v 輸入待檢查之值
+ * @param {String} op 輸入操作名稱字串
+ * @param {String} name 輸入參數名稱字串
+ * @returns {String} 回傳原值, 不合者拋出固定訊息字串
+ */
+function sftpReq(v, op, name) {
+    must(v, op, name)
+    return sftp(v, op, name)
+}
+
+
 let chkRemoteArg = {
     ftp,
     ftpPath,
     ftpPathDirs,
+    ftpPathReq,
+    ftpPathDirsReq,
     ftpRpathLocal,
     sftp,
+    sftpReq,
     hasCtl,
     msgWire,
 }

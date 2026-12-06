@@ -8,6 +8,7 @@ import pmSeries from 'wsemi/src/pmSeries.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import ftpTreeFilesInLocalAndRemote from './ftpTreeFilesInLocalAndRemote.mjs'
+import callUserCb from './callUserCb.mjs'
 
 
 async function ftpSyncToLocal(fdRemote, fdLocal, cbProcess, opt = {}) {
@@ -84,7 +85,7 @@ async function ftpSyncToLocal(fdRemote, fdLocal, cbProcess, opt = {}) {
         //cb
         let cb = (msg) => {
             if (isfun(cbProcess)) {
-                cbProcess(msg)
+                callUserCb(cbProcess, msg) //回調之同步拋錯與rejected promise皆忽略(使用端之回調不得影響同步, 亦不使行程中止; 下載端另有同一保護)
             }
         }
 

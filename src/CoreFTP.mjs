@@ -7,6 +7,8 @@ import size from 'lodash-es/size.js'
 import genPm from 'wsemi/src/genPm.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isnum from 'wsemi/src/isnum.mjs'
@@ -27,6 +29,11 @@ import uploadViaTemp from './uploadViaTemp.mjs'
 import connKeeper from './connKeeper.mjs'
 import chkRemoteArg from './chkRemoteArg.mjs'
 import readConnOpt from './readConnOpt.mjs'
+import callUserCb from './callUserCb.mjs'
+
+
+//msgSizeInvalid, SIZE之回覆不是非負整數時記入rsize.err之固定詞彙(不含回覆內容)
+let msgSizeInvalid = 'invalid result from ftpSize: must be a non-negative integer'
 
 
 function CoreFTP(opt = {}) {
@@ -343,8 +350,8 @@ function CoreFTP(opt = {}) {
     async function ftpMkdir(fpRemote, optCall = {}) {
         //輸入為檔案路徑, 會解析出父資料夾並進行逐層創建
 
-        //check, 整個輸入(含不送出之檔名段)皆檢查; 非字串者sepTreeFolders不處理, 不改傳入值
-        chkRemoteArg.ftpPathDirs(fpRemote, 'ftpMkdir', 'fpRemote')
+        //check, 必填: 須為非空之原始字串(未給與非字串一律拒, 不再回ok而不做事; 規則R-ARG-07), 整個輸入(含不送出之檔名段)皆檢查, 不改傳入值
+        chkRemoteArg.ftpPathDirsReq(fpRemote, 'ftpMkdir', 'fpRemote')
 
         //sepTreeFolders
         let sstf = sepTreeFolders(fpRemote)
@@ -371,7 +378,7 @@ function CoreFTP(opt = {}) {
 
 
     async function ftpCwd(fpRemote, optCall = {}) {
-        fpRemote = chkRemoteArg.ftpPath(fpRemote, 'ftpCwd', 'fpRemote')
+        fpRemote = chkRemoteArg.ftpPathReq(fpRemote, 'ftpCwd', 'fpRemote')
         let trace = downloadViaTemp.traceOf(optCall)
         let link = await keeper.acquire('ftpCwd', trace)
         let r = await rawOn(link, 'cwd', fpRemote, { op: 'ftpCwd', stage: 'cwd', trace })
@@ -467,15 +474,24 @@ function CoreFTP(opt = {}) {
             return Promise.reject(`invalid result from ftpSize`)
         }
 
-        //parse rsize
+        //parse rsize, 回覆(去除回覆碼後)須為非負整數(wsemi iseint)才算取得大小; 否則視為取不到(與SIZE指令被拒同形: size為0, rsize.err為固定字串), 不得當成大小為0之檔案
         if (true) {
             let code = get(rsize, 'code', '')
             let text = get(rsize, 'text', '')
-            let size = text.replace(`${code} `, '')
-            size = cint(size)
+            let sz = text.replace(`${code} `, '')
+            let size = 0
+            let rs = rsize
+            if (!haskey(rsize, 'err')) {
+                if (iseint(sz, { min: 0 })) {
+                    size = Math.abs(Number(sz)) //'-0'為有效整數(iseint), Number得-0, 取絕對值使其為0(同改前cint之結果)
+                }
+                else {
+                    rs = { ...rsize, err: msgSizeInvalid }
+                }
+            }
             r = {
                 ...r,
-                rsize,
+                rsize: rs,
                 size,
             }
         }
@@ -486,7 +502,7 @@ function CoreFTP(opt = {}) {
 
 
     async function ftpStateTar(fpRemote, optCall = {}) {
-        fpRemote = chkRemoteArg.ftpPath(fpRemote, 'ftpStat', 'fpRemote')
+        fpRemote = chkRemoteArg.ftpPathReq(fpRemote, 'ftpStat', 'fpRemote')
         let trace = downloadViaTemp.traceOf(optCall)
         let link = await keeper.acquire('ftpStat', trace)
         return statOn(link, fpRemote, { op: 'ftpStat', limit: timeLimit, trace })
@@ -594,9 +610,10 @@ function CoreFTP(opt = {}) {
         //check, 先於建立本機資料夾與任何連線操作
         chkRemoteArg.ftpPath(fpRemote, 'ftpDownload', 'fpRemote')
 
-        //fpLocal
-        if (!isestr(fpLocal)) {
-            pm.reject(`ftpDownload: invalid fpLocal: must be a non-empty string`)
+        //fpLocal, 須為不含NUL之非空字串(wsemi chkPath, 與fs系函數之路徑檢查同一判定), 先於建立本機資料夾與任何連線操作
+        let msg = chkPath(fpLocal, 'fpLocal')
+        if (msg !== '') {
+            pm.reject(`ftpDownload: ${msg}`)
             return pm
         }
 
@@ -742,13 +759,13 @@ function CoreFTP(opt = {}) {
                         socket.on('data', (d) => {
                             // console.log('socket.on data', d)
 
-                            //cbProcess, 逾時後不再通知
+                            //cbProcess, 逾時後不再通知; 回調之同步拋錯與rejected promise皆忽略(經callUserCb; 此處為數據socket之事件處理, 拋錯會成為未捕捉之例外、rejection會成為unhandledRejection而使行程中止)
                             if (isfun(cbProcess) && ctl.active()) {
                                 let ds = size(d)
                                 dss += ds
                                 let r = dss / fileSize * 100
                                 // console.log(`receving... ${dig((r), 1)}%`)
-                                cbProcess({
+                                callUserCb(cbProcess, {
                                     progress: r,
                                     name: getFileName(fpLocal),
                                     fpRemote,
@@ -1075,19 +1092,16 @@ function CoreFTP(opt = {}) {
                     fpTemp,
                     active,
                     onSent: (sent) => {
-                        //cbProcess, 逾時後串流已於中止時銷毀而不再通知; 回調拋錯忽略
+                        //cbProcess, 逾時後串流已於中止時銷毀而不再通知; 回調之同步拋錯與rejected promise皆忽略(經callUserCb)
                         if (isfun(cbProcess) && fileSize > 0) {
                             let r = sent / fileSize * 100
                             // console.log(`sending... ${dig((r), 1)}%`)
-                            try {
-                                cbProcess({
-                                    progress: r,
-                                    name: getFileName(fpLocal),
-                                    fpRemote,
-                                    fpLocal,
-                                })
-                            }
-                            catch (err) {}
+                            callUserCb(cbProcess, {
+                                progress: r,
+                                name: getFileName(fpLocal),
+                                fpRemote,
+                                fpLocal,
+                            })
                         }
                     },
                     setStop: (fn) => {
@@ -1230,11 +1244,11 @@ function CoreFTP(opt = {}) {
         download: ftpDownload,
         upload: ftpUpload,
         syncToLocal: async (fdRemote, fdLocal, cbProcess, opt = {}) => {
-            fdRemote = chkRemoteArg.ftpPath(fdRemote, 'ftpSyncToLocal', 'fdRemote') //先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
+            fdRemote = chkRemoteArg.ftpPathReq(fdRemote, 'ftpSyncToLocal', 'fdRemote') //必填, 先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
             return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...downloadViaTemp.syncOptOf(opt, 'ftpSyncToLocal'), ftpLs, ftpDownload }) //opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01), 不展開opt; fdDownloadTemp為寫入目標, 給了而無效即拒, 先於建立本機資料夾(規則R-OPT-03)
         },
         syncToRemote: async (fdLocal, fdRemote, cbProcess, opt = {}) => {
-            fdRemote = chkRemoteArg.ftpPathDirs(fdRemote, 'ftpSyncToRemote', 'fdRemote')
+            fdRemote = chkRemoteArg.ftpPathDirsReq(fdRemote, 'ftpSyncToRemote', 'fdRemote') //必填(漏給時不得使本機檔全部上傳至遠端目前資料夾)
             //checkRpathLocal, 由本機檔名組出之遠端路徑於列舉遠端前一併檢查
             let checkRpathLocal = (rpath) => chkRemoteArg.ftpRpathLocal(rpath, 'ftpSyncToRemote')
             return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...downloadViaTemp.syncOptOf(opt), ftpLs, ftpUpload, checkRpathLocal }) //同syncToLocal(規則R-OPT-01)

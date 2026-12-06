@@ -102,6 +102,30 @@
 - **`dayjs` 之 `Z` 偏移取整至 15 分鐘**:歷史時刻(台北 LMT +08:06 等)之字串與實際時刻差數分鐘;多時區案不要用 1972 年以前之時刻作期望值(只在 UTC 斷言年份 0050).
 - **改完檔後用腳本核對換行,不靠 `grep -c $'\r$'`**:本輪一個測試檔於後續編輯後整檔變成 LF、另一檔有 3 行為 LF(`eslint --fix` 新產生之行),`grep -c` 於同一工作階段先後給出相反結果而不可靠;以 Node 逐行統計 CRLF／LF(`./tmp/ft795/eol.mjs`,不入庫)後以 Write 寫之腳本統一為 CRLF;原因(Edit 或 `--fix`)未釐清,只記觀察.
 
+## 必填遠端路徑、SIZE 回覆、下載回調、暫存清理(2026-12-06,第 951 項,wsemi 1.9.104)
+
+- **(951 當時之作法;951b 起已改為嚴格,見下節)「必填路徑」不能一律 `isestr`**:FTP 入口之非字串值(數字、陣列、具 `toString` 之物件)依 R-ARG-01 轉字串一次後檢查,`api-ftp-arg-ctl` 之〈非字串之路徑值〉6 案釘住(含 `syncToRemote(local, 2024)` 上傳至資料夾 `2024`);改成嚴格 `isestr` 首輪全套即 6 紅.改為「先轉字串再拒 `undefined`／`null`／空字串」(`ftpPathReq`),SFTP 之非字串本就不可用(`cwd` 改前即拒)故嚴格.**動手前先 Grep 測試內以非字串餵該入口之案**(本輪於全套首跑才發現,單看函數名 Grep 找不到).
+- **同一規則換了檢查函數,AST 守門之期望表要一併改**:`unit-remote-arg-entries` 之 `want` 以檢查函數名比對,SFTP 列原本不帶函數名(一律 `sftp`);期望表加 `fn` 時要把 FTP 專屬之 `ftpPathDirs` 限定在 FTP 列(`m === 'ftp' ? 'ftpPathDirs' : undefined`),否則 SFTP 之 mkdir、upload 列誤紅.
+- **縱深防禦會使既有之接線案失去可達性**:`ftpTreeFilesInLocalAndRemote` 之落點核對原以「toString 每次回不同字串之 fdRemote」驅動;入口與列舉模組皆拒非字串後,字串 fdRemote 於組合與剝除時恆相同,落點核對於合法輸入下不可達(`tmp` 下一次性腳本以 40000 筆含 `..`、`$&`、反斜線之隨機字串實測 0 次觸發).原 3 案改驗被必填檢查擋下,並於帳本〈已知限制〉載明該變異為等價.
+- **wsemi `isPidAlive` 對無效 pid 回 `false`(判為已死)**,與改前自寫(`!(pid > 0)` 回存在、`process.kill` 對非 int32 拋 `ERR_INVALID_ARG_TYPE` 亦回存在)相反:直接換上會刪掉檔名帶 `0`、`2147483648`、超長數字之殘檔;須先 `iseint(pid, { min: 1, max: 2147483647 })` 擋下並回存在.上下界各需一案(上界 `2147483647` 於 Windows、posix 皆 `ESRCH`;下界 `1` 只在 Windows 為 `ESRCH`,posix 為 init,該案以 `process.platform` 限定).
+- **`pmRetry` 取代自寫重試時事件與計時器之時序不變**:`onRetry` 於決定重試後、`delay` 之前同步呼叫,與改前「先發 `retry` 事件再 `await delay`」同序;wsemi `delay` 於呼叫時才取全域 `setTimeout`,`mock.timers` 假時鐘照常有效.`pmRetry` 不對最後一次嘗試呼叫 `shouldRetry`,原錯誤原樣外拋.
+- **`iseint('-0')` 為真而 `Number('-0')` 得 `-0`**:改前 `cint('-0')` 得 `0`;`assert.strict.deepEqual` 以 `Object.is` 比對,`-0` 與 `0` 不等,故取 `Math.abs` 並加案(變異檢查之 `min: 0 → -1` 以 `213 -1` 之案殺).
+- **兩協定下載之回調拋錯皆使行程中止**:FTP 於數據 socket 之 `'data'` 事件、SFTP 於 ssh2 `fastGet` 之 `step` 回調(兩者修前皆以子行程重現:離開碼非 0、stderr 有回調之錯誤);修法同上傳端 `try`/`catch`.(951 當時 async 回調之 rejection 兩端皆未處理,951b 已補,見下節.)
+- **Write 工具產出之新檔為 LF,本庫為 CRLF**:新檔寫完以腳本統一為 CRLF(`tmp/ft951/eol.mjs` 一次性,不入庫);`Edit` 對既有 CRLF 檔保持 CRLF.
+- **變異檢查選測試檔**:全套約 40 秒(平行)、序列約 162 秒;選與改動相關之 23 檔(基準 20 秒、739 案)跑 81 個變異約 6 分鐘;長耗時之 `api-ftp-conn`、`api-sftp-conn`、`api-sftp-download-temp` 不選.存活者為邊界值(`min: 0 → -1`、pid 上下界),補案後殺.
+
+## 必填路徑改嚴格、`mkdir` 必填、進度回調之 rejection(2026-12-06,第 951 項續輪 951b,wsemi 1.9.104)
+
+- **必填路徑之嚴格形(主控裁示,依 dspec S1)**:`syncToLocal`／`syncToRemote` 之 `fdRemote`、`cwd`／`stat`／`isFile`／`isFolder` 之 `fpRemote`、`mkdir` 之 `fpRemote`,兩協定一律「非空原始字串」,數字、陣列、含 `toString` 之物件、`String` 包裝物件皆於入口 reject(`chkRemoteArg` 內單一出口 `must`);不轉字串.範圍只含「必填」者:`ls` 之路徑(未給即當前資料夾)與連線憑證仍依 R-ARG-01 轉字串一次,測試釘住其差異(`ls(2024)` 送 `stat 2024`、`cwd(2024)` 拒收),屬需主控裁示之缺口.
+- **被舊寬鬆行為釘住之測試由跑出來找,但先 Grep 縮小**:改嚴格後紅者全在 `api-ftp-arg-ctl`(非字串之路徑值、`mkdir` 陣列、`syncToRemote(…, 2024)`)與 `unit-remote-arg-entries`(`mkdir` 期望表);兩者皆以「非字串餵該入口」之字面 Grep 預判,與實跑相符.另 `api-sync-required-path` 之 `cwd` 重放案(被拒之 `cwd` 不得記入重新連線之重放清單;FTP 以 `srv.dropControls()` 後期望只重放 `['cwd dst','cwd dst']`)確認被拒者不進重放.
+- **進度回調之 rejection 不只 4 個站點**:傳輸端 4 個(下載 FTP `'data'`、SFTP `step`;上傳 FTP `onSent`、SFTP `put` 回調)外,`ftpSyncToLocal`／`ftpSyncToRemote` 之包裝 `cb` 以 `if (isfun(cbProcess)) cbProcess(msg)` 把回調再包一層而吞掉其回傳之 promise——只改傳輸端時,經同步入口之 async 回調照樣 unhandled.以 AST 守門(`unit-call-user-cb`)逐檔釘住「`src` 不得直接呼叫 `cbProcess`、經 `callUserCb` 之站點各檔數」,新增站點漏接即紅.
+- **unhandledRejection 須自行收集**:mocha 對案內之 unhandledRejection 不判失敗(只有 Node 預設之行程中止會在子行程中出現).單元測試以 `process.on('unhandledRejection')` 收集、讓出事件迴圈數輪、以 `Set` 去重(同一拒絕可能收到 2 次);整合測試以子行程(`test/lib/clientCbAsync.mjs`)跑完整傳輸,斷言子行程自行退出且離開碼 0、輸出不含子行程自印之 `UNHANDLED` 標記(夾具以 `process.on('unhandledRejection')` 印出)、檔案內容完整、回調仍被多次通知.
+- **`callUserCb` 之寫法要點**:取 `then` 於 `try` 內(getter 可能拋錯);非原生 thenable(他套件 Promise 實作)須呼叫其 `then` 並給出處理函數,以 `Promise.resolve(r).then(null, () => {})` 接手(只認 `instanceof Promise` 之變異 W15 於首版測試存活,補「非原生 thenable 之 `then` 被呼叫並收到兩個函數」案後殺);回傳值不轉出.
+- **多餘守衛產生之等價變異,簡化原式而非補案**:`callUserCb` 首版以 `r !== null && r !== undefined && isfun(r.then)` 判斷,`&&`→`||` 之 2 個變異因外層 `try`/`catch` 吞掉 `TypeError` 而不可區分(存活);處置為簡化成 `isfun(get(r, 'then'))`(`lodash-es/get` 對 `null`、`undefined`、一般值皆回 `undefined`),守衛與其運算子一併消失,第 2 輪全殺.
+- **自選接線變異之陷阱**:mutcheck 不對賦值式呼叫與「換用相鄰函數」產生變異,另於鏡像根植入 15 個(各入口改回寬鬆檢查、各回調站點改回只擋同步拋錯、`callUserCb` 缺 rejection 處理)並跑相關 7 檔.取代文若以 `(` 起首(如 `((f, a) => {…})(cbProcess, …)`),無分號風格之原始碼會把它接到上一行而於執行時拋 `TypeError`,變異因崩潰而假「殺」;須以前導 `;` 起首並以「失敗之首案是否為預期斷言」核對(W8~W11 初版即因此假殺,重跑後為真殺).
+- **`mutcheck --rerun` 之限制**:上輪 81 個變異中 55 個之變異行已不存在(`src` 已改),工具以 WARN 略過,只剩 26 個可確認「未退步」;故最後仍須對全部改動行全跑一輪.全跑 75 個變異約 9 分鐘(測試基準 29 秒),全程不得改任何檔.
+- **偶發失敗之處置紀錄**:首輪全套 `api-sftp-upload-temp` 之「同一實例兩個上傳同時逾時」案失敗一次(第二個上傳以 ssh2 原錯誤「No response from server」reject,非模組之逾時訊息;ssh2 `cleanupRequests` 於通道關閉時對待處理之請求回此錯);該案不涉進度回調,單跑 3/3、其後全套 5 次與複製配置 1 次皆通過,疑為負載相依之競態,是否為既有未證,留待另案.
+
 ## 時間欄位改 wsemi `date2str`(2026-12-04,第 866 項,wsemi 1.9.98)
 
 - **`date2str` 取最接近整分,不是取本機時鐘之真實欄位**:含秒之歷史偏移(如紐約 −04:56:02)下,字串之時刻欄位是「時刻加整分偏移」,與本機 getter 之欄位差至多 30 秒;需要本機時鐘欄位(如列表時刻視為 UTC)時**不可取其前 19 字元**——`Asia/Kathmandu` 列表 `Dec 31 1919 23:00`(當時 +05:41:16、次日改 +05:30)改前正確而該寫法差 16 秒(外審 sol 指出,改以 getter 轉寫欄位).

@@ -6,6 +6,7 @@ import ispint from 'wsemi/src/ispint.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
 import ftpTreeFilesInLocalAndRemote from './ftpTreeFilesInLocalAndRemote.mjs'
+import callUserCb from './callUserCb.mjs'
 
 
 async function ftpSyncToRemote(fdLocal, fdRemote, cbProcess, opt = {}) {
@@ -80,7 +81,7 @@ async function ftpSyncToRemote(fdLocal, fdRemote, cbProcess, opt = {}) {
         //cb
         let cb = (msg) => {
             if (isfun(cbProcess)) {
-                cbProcess(msg)
+                callUserCb(cbProcess, msg) //回調之同步拋錯與rejected promise皆忽略(使用端之回調不得影響同步, 亦不使行程中止; 上傳端另有同一保護)
             }
         }
 

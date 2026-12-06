@@ -140,8 +140,10 @@ describe('unit-server-name', function() {
 
     })
 
-    //落點核對之接線: 名稱檢查擋不到、只有解析結果核對抓得到之情形(遠端資料夾值於組合rpath與由rpath剝除時字串不同, 組出之路徑落在fdLocal之外)
-    describe('落點核對之接線', function() {
+    //落點核對之接線: 改前以「遠端資料夾值於組合rpath與由rpath剝除時字串不同」(toString每次回不同字串之物件)驅動, 使名稱檢查擋不到、只有解析結果核對抓得到;
+    //  第951項起fdRemote須為非空字串(規則R-ARG-07, ftpTreeFilesInLocalAndRemote於入口即拒非字串), 字串值於組合與剝除時恆相同, 落點核對於合法輸入下不可達(縱深防禦, 無法以公開輸入驅動),
+    //  故原三案改為驗證同一組輸入被必填檢查擋下(固定訊息, 不呼叫ftpLs), 落點核對本身(isPathInside之判定)由wsemi之測試守住
+    describe('落點核對之接線(原以非字串fdRemote驅動, 第951項起改為必填檢查擋下)', function() {
 
         let fdBase = './test/_tmp/unit-server-name'
 
@@ -156,12 +158,20 @@ describe('unit-server-name', function() {
         //first, second為遠端資料夾值先後兩次轉字串之結果(組合rpath與由rpath剝除)
         for (let [label, first, second] of [['上層', '../..', ''], ['前綴相同之兄弟資料夾', '../../out-evil', ''], ['落點為fdLocal本身', 'x', 'x/f']]) {
 
-            it(`名稱皆合格而本機路徑落在fdLocal之外(${label}): 以固定訊息reject`, async function() {
+            it(`名稱皆合格而本機路徑將落在fdLocal之外之非字串fdRemote(${label}): 於入口以固定訊息reject, 不呼叫ftpLs`, async function() {
                 let k = 0
                 let fdRemote = { toString: () => (k++ === 0 ? first : second) }
-                let r = await ftpTreeFilesInLocalAndRemote(fdRemote, `${fdBase}/out`, { ftpLs: async () => [{ name: 'f', isFolder: false }] })
+                let n = 0
+                let r = await ftpTreeFilesInLocalAndRemote(fdRemote, `${fdBase}/out`, {
+                    ftpLs: async () => {
+                        n++
+                        return [{ name: 'f', isFolder: false }]
+                    },
+                })
                     .then(() => 'resolve', (err) => err)
-                assert.strict.deepEqual(r, 'ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal')
+                assert.strict.deepEqual(r, 'ftpSyncToLocal: invalid fdRemote: must be a non-empty string')
+                assert.strict.deepEqual(n, 0)
+                assert.strict.deepEqual(k, 0, 'toString不得被呼叫(不轉字串)')
             })
 
         }

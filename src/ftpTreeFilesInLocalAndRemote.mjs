@@ -17,6 +17,13 @@ import ftpTreeFolder from './ftpTreeFolder.mjs'
 import chkServerName from './chkServerName.mjs'
 
 
+//rel2remote, 本機相對路徑(以平台之分隔字元分隔)轉為遠端路徑(以'/'分隔): 只在分隔字元為反斜線(Windows)時把反斜線換成'/';
+//  posix之本機檔名可含反斜線(合法檔名字元), 須原樣保留, 否則會被當成資料夾層級而與遠端同名檔比對不上(規則R-LV-02); sep供測試注入, 預設為執行平台之path.sep
+function rel2remote(r, sep = path.sep) {
+    return sep === '\\' ? String(r).replace(/\\/g, '/') : String(r)
+}
+
+
 async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
 
     //toRemote, 上傳方向(syncToRemote)時, 伺服器回報之名稱只用於比對與遞迴列舉而不組成本機路徑; 未指明者一律依下載方向之較嚴檢查
@@ -32,6 +39,11 @@ async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
     let ftpLs = get(opt, 'ftpLs')
     if (!isfun(ftpLs)) {
         return Promise.reject(`opt.ftpLs is not a function`)
+    }
+
+    //check fdRemote, 必填之遠端資料夾須為非空字串(規則R-ARG-07): 漏給時遠端列舉改列目前資料夾, 本機檔之遠端路徑與列舉結果比對不上, 呼叫端將把本機檔全部上傳至遠端目前資料夾
+    if (!isestr(fdRemote)) {
+        return Promise.reject(`${op}: invalid fdRemote: must be a non-empty string`)
     }
 
     //levelLimit
@@ -50,8 +62,7 @@ async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
         //replace
         p = path.resolve(p) //轉絕對路徑
         let r = p.replace(fdLocal, '') //取代本機路徑
-        let o = new RegExp(`\\\\`, 'g')
-        r = String(r).replace(o, '/')
+        r = rel2remote(r)
 
         //merge, fdRemote之絕對('/'起首)維持絕對, 其'..'與'.'起首名稱原樣保留; 空段與'.'段略去, 名稱不修剪前後空白
         let sfd = filter(String(isestr(fdRemote) ? fdRemote : '').split('/'), (v) => v !== '' && v !== '.')
@@ -140,4 +151,5 @@ async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
 }
 
 
+export { rel2remote }
 export default ftpTreeFilesInLocalAndRemote

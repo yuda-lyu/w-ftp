@@ -4,8 +4,10 @@ import get from 'lodash-es/get.js'
 import genPm from 'wsemi/src/genPm.mjs'
 import genID from 'wsemi/src/genID.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
-import delay from 'wsemi/src/delay.mjs'
+import isPidAlive from 'wsemi/src/isPidAlive.mjs'
+import pmRetry from 'wsemi/src/pmRetry.mjs'
 import getTrace from 'wsemi/src/getTrace.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
@@ -204,18 +206,13 @@ async function removeTemp(fp) {
 }
 
 
-//isAlive, 行程id是否仍存在(無法判定時視為存在, 取不清除之安全側)
+//isAlive, 行程id是否仍存在(無法判定時視為存在, 取不清除之安全側): 判定交wsemi isPidAlive;
+//  行程id須為1～2147483647之整數才交給它(它對無效id回傳false, 直接交給它會把檔名帶超大數字或0之殘檔當成已死而刪除, 故此處先擋, 無效者視為存在)
 function isAlive(pid) {
-    if (!(pid > 0)) {
+    if (!iseint(pid, { min: 1, max: 2147483647 })) {
         return true
     }
-    try {
-        process.kill(pid, 0)
-        return true
-    }
-    catch (err) {
-        return codeOf(err) !== 'ESRCH'
-    }
+    return isPidAlive(pid)
 }
 
 
@@ -257,24 +254,19 @@ async function sweepStale(fdTemp, trace) {
 }
 
 
-//renameRetry, 改名並於遇占用(EPERM、EBUSY、EACCES)時有界重試, 其餘錯誤(含EXDEV)或重試用盡即拋出最後之錯誤
+//renameRetry, 改名並於遇占用(EPERM、EBUSY、EACCES)時有界重試(經wsemi pmRetry: 最多nRename次嘗試, 第i次失敗後等msRename*i毫秒, 重試前發出'retry'事件),
+//  其餘錯誤(含EXDEV)或重試用盡即拋出最後之錯誤
 async function renameRetry(fpFrom, fpTo, trace) {
-    for (let i = 1; i <= nRename; i++) {
-        try {
-            await fs.promises.rename(fpFrom, fpTo)
-            return
-        }
-        catch (err) {
-            let code = codeOf(err)
-            if (codesBusy.indexOf(code) < 0 || i >= nRename) {
-                throw err
-            }
+    await pmRetry(() => fs.promises.rename(fpFrom, fpTo), {
+        maxAttempts: nRename,
+        delayMs: (n) => msRename * n,
+        shouldRetry: (r) => r.status === 'rejected' && codesBusy.indexOf(codeOf(r.reason)) >= 0,
+        onRetry: (r, n) => {
             if (trace) {
-                trace('retry', { n: i, code })
+                trace('retry', { n, code: codeOf(r.reason) })
             }
-            await delay(msRename * i)
-        }
-    }
+        },
+    })
 }
 
 

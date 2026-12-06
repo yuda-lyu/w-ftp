@@ -1,6 +1,6 @@
 {
   "name": "w-ftp",
-  "version": "1.0.99",
+  "version": "1.0.100",
   "main": "dist/w-ftp.umd.js",
   "dependencies": {
     "jsftp": "^2.1.3",

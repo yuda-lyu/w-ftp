@@ -138,6 +138,7 @@ async function ls(fdRemote = '.', opt = {}) {
  * 確認伺服器指定檔案是否存在
  *
  * 伺服器回應查無資料時resolve false；連線中斷與逾時(WFtp之opt.timeLimit)則reject(逾時訊息見stat)，並銷毀本次所用之連線。
+ * fpRemote為必填(同stat)：未給或為空字串者reject(`ftpStat: invalid fpRemote: must be a non-empty string`)，不送出任何指令。
  * fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)或FTP首尾含空白者，於送出任何指令前reject(訊息見stat，操作名為`ftpStat`)，不回false。
  *
  * @param {String} opt.fpRemote 輸入伺服器上指定檔案字串
@@ -182,6 +183,7 @@ async function isFile(fpRemote, opt = {}) {
  * 確認伺服器指定資料夾是否存在
  *
  * 伺服器回應查無資料時resolve false；連線中斷與逾時(WFtp之opt.timeLimit)則reject(逾時訊息見stat)，並銷毀本次所用之連線。
+ * fpRemote為必填(同stat)：未給或為空字串者reject(`ftpStat: invalid fpRemote: must be a non-empty string`)，不送出任何指令(改前FTP之isFolder()會送出無參數之MLST而回目前資料夾之資訊)。
  * fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)或FTP首尾含空白者，於送出任何指令前reject(訊息見stat，操作名為`ftpStat`)，不回false。
  *
  * @param {String} opt.fpRemote 輸入伺服器上指定資料夾字串
@@ -229,15 +231,15 @@ async function isFolder(fpRemote, opt = {}) {
  *
  * 先寫入下載暫存區(opt.fdDownloadTemp)內本次專用之暫存檔(`<檔名>.<行程id>.<隨機碼>.part`，以排他方式建立，同一暫存區由多個實例共用或遠端檔名相同皆不相撞)，
  * 傳輸成功結束且本地大小等於遠端大小才移至fpLocal(取代舊檔)；與fpLocal同一磁碟時以改名一步取代，跨磁碟時先複製至fpLocal同資料夾之暫存名(`<檔名>.<行程id>.<隨機碼>.part`)再於同資料夾內改名；檔名超過150位元組者，暫存名中之檔名基底以碼點截短(使暫存名不超過255位元組)；
- * fpRemote、fpLocal非有效字串者reject(`ftpDownload: invalid fpRemote: must be a non-empty string`，fpLocal同)；遠端不存在或非檔案者reject(`ftpDownload: fpRemote is not a file`)；失敗訊息不回顯傳入值。
- * 遠端大小無法取得(FTP之SIZE指令失敗)時無從核對是否下載完整，直接reject(`ftpDownload: can not get the size of file fpRemote`)而不傳輸；fpLocal為既有資料夾時於傳輸前即reject(`ftpDownload: fpLocal is a directory, fpLocal is not changed`)；改名遇占用(EPERM、EBUSY、EACCES，Windows下常為防毒掃描)時最多嘗試5次(每次失敗後等待200毫秒乘嘗試次數)，用盡仍失敗即刪除暫存檔並reject。
+ * fpRemote、fpLocal非有效字串者reject(`ftpDownload: invalid fpRemote: must be a non-empty string`，fpLocal同)；fpLocal含NUL者reject(`ftpDownload: invalid fpLocal: must not contain a NUL character`)，皆先於建立本機資料夾與任何連線操作；遠端不存在或非檔案者reject(`ftpDownload: fpRemote is not a file`)；失敗訊息不回顯傳入值。
+ * 遠端大小無法取得(FTP之SIZE指令失敗，或SIZE之回覆不是非負整數)時無從核對是否下載完整，直接reject(`ftpDownload: can not get the size of file fpRemote`)而不傳輸；fpLocal為既有資料夾時於傳輸前即reject(`ftpDownload: fpLocal is a directory, fpLocal is not changed`)；改名遇占用(EPERM、EBUSY、EACCES，Windows下常為防毒掃描)時最多嘗試5次(每次失敗後等待200毫秒乘嘗試次數)，用盡仍失敗即刪除暫存檔並reject。
  * 暫存區內逾24小時未更新、符合上述暫存檔名格式、行程id對應之行程已不存在者(本行程與他行程仍存在者皆不清)，視為崩潰殘留，由本行程於首次使用該暫存區時清除(之後同一行程最多每小時清一次)；不符格式之檔不動。
  * 傳輸失敗(含連線中斷)、逾時、大小不符或無法移動時，刪除暫存檔並reject，fpLocal之舊檔不動(不存在者仍不存在)。
  * 逾時自傳輸開始起計(WFtp之opt.timeLimit，預設60000毫秒，SFTP亦受其約束，大檔須自行給較大值)，到時即reject(訊息`ftpDownload timeout[timeLimit]`)並刪除暫存檔名；查詢遠端檔案資訊之階段另受同一timeLimit約束，伺服器於該階段停滯時同樣逾時。逾時時銷毀本次所用之連線(FTP含數據socket；SFTP以此中止fastGet)，同一連線上同時進行之其他操作一併失敗；下一個操作自動重新連線，故逾時後可直接重試同一檔(暫存檔名每次唯一)。
  *
  * @param {String} opt.fpRemote 輸入伺服器上指定檔案字串
- * @param {String} opt.fpLocal 輸入本機指定檔案字串
- * @param {Function} [opt.cbProcess=null] 輸入回調進度函數
+ * @param {String} opt.fpLocal 輸入本機指定檔案字串，須為不含NUL之非空字串
+ * @param {Function} [opt.cbProcess=null] 輸入回調進度函數，收到{ progress, name, fpRemote, fpLocal }，progress為已接收位元組之百分比；逾時後不再通知，回調之同步拋錯與回傳之rejected promise(async函數拋錯等)皆忽略(不影響下載，行程不因此中止)
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {String} [opt.opt.fdDownloadTemp] 輸入本次下載之暫存區資料夾字串，為寫入目標：未給(undefined、null)用WFtp之opt.fdDownloadTemp，給了而無效(非字串、空字串、含NUL、讀取拋錯等)即reject(`ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`，不回顯傳入值)，先於建立本機資料夾與任何連線操作；因此本方法之opt給了而非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者亦reject(`ftpDownload: invalid opt: must be a readable object`)
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到凍結之事件物件{ type, ... }，type為'reconnect'({ ok })、'sweep'({ removed })、'temp'({ act: 'create'或'remove', ok })、'timeout'({ timeLimit, stage: 'stat'或'transfer' })、'transfer'({ ok, late })、'verify'({ ok, size, sizeRemote })、'retry'({ n, code })、'move'({ mode: 'rename'或'copy' })；逾時後之'transfer'(late為true)與'temp'(act為'remove')於reject之後才發生；回調之拋錯與rejection皆忽略，預設null
@@ -297,7 +299,7 @@ async function download(fpRemote, fpLocal, cbProcess = null, opt = {}) {
  *
  * @param {String} opt.fpLocal 輸入本機指定檔案字串
  * @param {String} opt.fpRemote 輸入伺服器上指定檔案字串
- * @param {Function} [opt.cbProcess=null] 輸入回調進度函數，收到{ progress, name, fpRemote, fpLocal }，progress為已送出位元組之百分比；逾時後不再通知，回調拋錯忽略
+ * @param {Function} [opt.cbProcess=null] 輸入回調進度函數，收到{ progress, name, fpRemote, fpLocal }，progress為已送出位元組之百分比；逾時後不再通知，回調之同步拋錯與回傳之rejected promise(async函數拋錯等)皆忽略(不影響上傳，行程不因此中止)
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到凍結之事件物件{ type, ... }，type為'timeout'({ timeLimit, stage: 'prepare'、'transfer'、'verify'、'rename'、'clean'或'reconnect' })、'transfer'({ ok, late })、'verify'({ ok, size, sizeLocal })、'temp'({ act: 'remove', ok, kind: 'part'或'old' })、'move'({ mode: 'posix'、'rename'或'swap' })、'reconnect'({ ok })；逾時後之'transfer'(late為true)可能於reject之後才發生；回調之拋錯與rejection皆忽略，預設null
  * @return {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
@@ -341,13 +343,14 @@ async function upload(fpLocal, fpRemote, cbProcess = null, opt = {}) {
  * 同步伺服器上指定資料夾內檔案至本機
  *
  * 各檔依序以download下載(先寫入暫存區，完成才移至本機資料夾)，某檔失敗即reject，其後之檔不再下載，已下載者保留，失敗之檔維持舊檔
+ * fdRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(`ftpSyncToLocal: invalid fdRemote: must be a non-empty string`)，先於建立本機資料夾與送出任何指令。要同步遠端目前資料夾請明給'.'。
  * fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於建立本機資料夾與送出任何指令之前reject(`ftpSyncToLocal: invalid fdRemote: ...`)；FTP另拒fdRemote首尾含空白者。
  * 伺服器回報之名稱(列舉結果)會組成本機路徑，故列舉完全部層(任何檔下載前)即逐一檢查：不是單一檔名或資料夾名(空字串、`.`、`..`、含`/`、反斜線或NUL)，或落點不在fdLocal之內者，整次以固定訊息reject(`ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal`)，不寫入任何檔(fdLocal本身照舊先建立)；
  * Windows另拒含冒號、Windows檔名不允許之字元(< > " | ? * 與控制字元U+0001～U+001F)、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9等，加副檔名者亦同)之名稱(同上訊息)，以及僅大小寫不同而落在同一本機檔之兩個遠端檔(`ftpSyncToLocal: invalid names from the server: must not differ only in letter case`)。名稱之判定為wsemi之isFileName(win32Strict)，落點之判定為wsemi之isPathInside。levelLimit以下未列舉之層不影響。非Windows時FTP回報之名稱含控制字元者仍於送出含該名稱之指令前reject(操作名為`ftpDownload`或`ftpLs`)，見README之Path and argument safety。
  *
  * @param {String} opt.fdRemote 輸入伺服器上指定資料夾字串
  * @param {String} opt.fdLocal 輸入本機指定資料夾字串
- * @param {Function} [opt.cbProcess=null] 輸入回調進度函數
+ * @param {Function} [opt.cbProcess=null] 輸入回調進度函數，轉交各檔之download，回調之同步拋錯與回傳之rejected promise皆忽略(不影響同步，行程不因此中止)
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Integer} [opt.opt.levelLimit=null] 輸入同步之資料夾層數正整數，非正整數視為不限層數，預設null
  * @param {Boolean} [opt.opt.forceOverwriteWhenSync=false] 輸入是否不論大小一律重新下載布林值，預設false
@@ -394,12 +397,13 @@ async function syncToLocal(fdRemote, fdLocal, cbProcess, opt = {}) {
  * 同步本機指定資料夾內檔案至伺服器
  *
  * 各檔依序以upload上傳(先寫入遠端暫存名，完成且大小相符才改名)，某檔失敗即reject，其後之檔不再上傳，已上傳者保留，失敗之檔維持舊檔
+ * fdRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(`ftpSyncToRemote: invalid fdRemote: must be a non-empty string`)，於送出任何指令之前(改前漏給時，遠端目前資料夾無子資料夾或levelLimit為1，本機檔全部上傳至遠端目前資料夾、覆蓋同名檔且回成功)。要同步至遠端目前資料夾請明給'.'。
  * fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令之前reject(`ftpSyncToRemote: invalid fdRemote: ...`)。FTP另於列舉遠端之前檢查由本機檔名組出之全部遠端路徑，任一含控制字元即整個reject(`ftpSyncToRemote: invalid fdLocal: must not contain file or folder names with control characters`)而不上傳任何檔(levelLimit以下之層不列舉，其名稱不影響)；伺服器回報之資料夾名含之者，列舉該層前reject。
  * FTP另拒fdRemote首尾含空白或資料夾段結尾含空白者，及本機檔名組出之路徑任一段結尾含空白者(`ftpSyncToRemote: invalid fdLocal: must not contain file or folder names ending with whitespace characters`，同樣於列舉遠端前)。伺服器回報之名稱不是單一檔名或資料夾名(空字串、`.`、`..`、含`/`或NUL)者，整次reject(`ftpSyncToRemote: invalid name from the server: must be a single file or folder name`)而不上傳任何檔，見README之Path and argument safety。
  *
  * @param {String} opt.fdLocal 輸入本機指定資料夾字串
  * @param {String} opt.fdRemote 輸入伺服器上指定資料夾字串
- * @param {Function} [opt.cbProcess=null] 輸入回調進度函數
+ * @param {Function} [opt.cbProcess=null] 輸入回調進度函數，轉交各檔之upload，回調之同步拋錯與回傳之rejected promise皆忽略(不影響同步，行程不因此中止)
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Integer} [opt.opt.levelLimit=null] 輸入同步之資料夾層數正整數，非正整數視為不限層數，預設null
  * @param {Boolean} [opt.opt.forceOverwriteWhenSync=false] 輸入是否不論大小一律重新上傳布林值，預設false
@@ -445,6 +449,8 @@ async function syncToRemote(fdLocal, fdRemote, cbProcess, opt = {}) {
  * 取得伺服器指定檔案資訊
  *
  * FTP以MLST與SIZE查詢: isFile、isFolder取type事實(file、dir)，mtime取modify事實(RFC 3659之UTC時刻)，事實名稱與type值不分大小寫、位置不拘，重複而值不同者視為缺；時間欄位為主機本機時間字串'YYYY-MM-DDTHH:mm:ssZ'，缺modify或無法解析(非14位數字之時刻、欄位超出範圍；SFTP伺服器未回報時間屬性)者為''。
+ * FTP之SIZE回覆(去除回覆碼後)須為非負整數才算取得大小；伺服器拒絕SIZE或回覆不是非負整數者，size為0且rsize.err為字串(回覆不合時為固定詞彙`invalid result from ftpSize: must be a non-negative integer`，不含回覆內容)，download因此reject而不傳輸。
+ * fpRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(`ftpStat: invalid fpRemote: must be a non-empty string`)，不送出任何指令(改前FTP會送出無參數之MLST而回目前資料夾之資訊、SFTP回err物件)。
  * fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線之前reject(FTP `ftpStat: invalid fpRemote: must not contain control characters`，SFTP `ftpStat: invalid fpRemote: must not contain a NUL character`)；FTP另拒首尾含空白者(`ftpStat: invalid fpRemote: must not start or end with whitespace characters`)，見README之Path and argument safety。
  *
  * @param {String} opt.fpRemote 輸入伺服器上指定檔案字串
@@ -486,6 +492,7 @@ async function stat(fpRemote, opt = {}) {
 /**
  * 伺服器創建資料夾
  *
+ * fpRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(`ftpMkdir: invalid fpRemote: must be a non-empty string`)，不送出任何指令、不建立任何資料夾(改前回`ok`而不做事；FTP之數字、陣列轉字串後照做)。
  * 整個fpRemote(含最後之檔名段)含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線之前reject(FTP `ftpMkdir: invalid fpRemote: must not contain control characters`，SFTP `ftpMkdir: invalid fpRemote: must not contain a NUL character`)；FTP另拒首尾含空白者(`... must not start or end with whitespace characters`)與非最末之任一段結尾含空白者(`... must not contain folder names ending with whitespace characters`)。
  * 輸入為檔案路徑：建立其逐層父資料夾(最後一段視為檔名，不建立)；絕對路徑建於該絕對位置，'..'與'.'起首之名稱原樣使用，相對路徑以目前工作資料夾為準。各指令以WFtp之opt.timeLimit計時，到時reject(FTP為`ftpRaw[<指令>] timeout[timeLimit]`，SFTP為`ftpMkdir timeout[timeLimit]`)並銷毀本次所用之連線。
  *
@@ -533,6 +540,7 @@ async function mkdir(fpRemote, opt = {}) {
  * FTP送出CWD指令並回傳伺服器回應，成功之cwd於重新連線時依序重放，無法重放時reject(須重新conn)。
  * SFTP協定無工作資料夾，由本套件保存：目標存在且為資料夾時resolve其絕對路徑字串，其後各操作之相對路徑以其解析；目標不存在或非資料夾時reject(`ftpCwd: can not change the working directory, fpRemote is not a folder`)。conn重設工作資料夾。
  * 以WFtp之opt.timeLimit計時，到時reject並銷毀本次所用之連線。
+ * fpRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(`ftpCwd: invalid fpRemote: must be a non-empty string`，兩協定同一訊息；改前FTP會送出無參數之CWD，SFTP之訊息為`ftpCwd: fpRemote is not an effective string`)，不送出任何指令，亦不列入重放。
  * fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線之前reject(FTP `ftpCwd: invalid fpRemote: must not contain control characters`，SFTP `ftpCwd: invalid fpRemote: must not contain a NUL character`)，亦不列入重新連線時之重放；FTP首尾含空白者同樣拒絕(`ftpCwd: invalid fpRemote: must not start or end with whitespace characters`)。
  *
  * @param {String} opt.fpRemote 輸入伺服器上欲指定之工作路徑資料夾字串

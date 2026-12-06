@@ -506,7 +506,7 @@ describe('api-sftp-conn', function() {
             let { ftp } = await connected('cwd-nostr', home)
             for (let bad of [undefined, null, '', 123, {}]) {
                 let e = await rejected(ftp.cwd(bad), 'bad')
-                assert.strict.deepEqual(e, 'ftpCwd: fpRemote is not an effective string')
+                assert.strict.deepEqual(e, 'ftpCwd: invalid fpRemote: must be a non-empty string') //規則R-ARG-07(改前為'ftpCwd: fpRemote is not an effective string')
             }
             assert.strict.deepEqual(await resolved(ftp.pwd(), 'pwd'), '/home/u1')
         })
