@@ -132,3 +132,12 @@
 - **新舊對拍之判準要比「理想時刻」,不只比「差異是否落在缺陷處」**:初版只在列表時刻之偏移為 15 分倍數時要求新舊相同,換算後時刻偏移正常而來源含秒之回歸因此漏判;改以 `Intl` 偏移算理想時刻、要求改後輸出恰指之,並植入該回歸驗工具.
 - **歷史偏移之時區測試以 `getTimezoneOffset` 斷言生效,不比時區名**:V8 對含秒之偏移截去秒(`Africa/Monrovia` 1970 年得 `44`),Node 之 ICU 把 `Asia/Kathmandu` 回報為 `Asia/Katmandu`;本節之「`dayjs` 偏移取整至 15 分鐘」(上節)於第 866 項後不再適用,1972 年以前之時刻可作期望值.
 
+## `ssh2-sftp-client` 12.1.1 → 13.0.1(2026-12-08,排程第 1004 項;Node 24.22.1、npm 12.1.0)
+
+- **兩版差異以發布包比對最省事**:`npm pack ssh2-sftp-client@12.1.1 --pack-destination ./tmp/<案名>/old` 解開後 `git diff --no-index` 對 `node_modules` 之新版;差異只有 CJS 改 ESM(`version` 改讀 package.json)、`fmtError` 去未用參數、`downloadDir` 之名稱與落點檢查、型別檔,本套件所用之方法與內部行為(帳本 R-DEP-02)未變.升版後未改任何程式,全套即與升版前同數字.
+- **列「依賴函式庫內部行為之點」要從取用端之屬性鏈盤,不憑印象**:首版清單漏了 `client.client`(含 `_sock`)與 `client.sftp` 之直接呼叫,並把 `list` 與 `stat` 之回傳欄位混為一組(外審指出);以 `client.`、`link.client.`、`_sock`、`_extensions`、`sftp.` 逐一 Grep 取用端,再逐項對函式庫原始碼.
+- **ESM 相依之影響範圍看「建置產物何時 `require`」**:UMD 於模組頂層 `require` 外部相依,不能 `require()` ES 模組之 Node 上,只用 FTP 者也在載入時失敗;不能只寫「SFTP 需要新版 Node」.本機只有新版 Node 時,以 `node --no-experimental-require-module` 重現該失敗(`ERR_REQUIRE_ESM`);Node 22.12.x 之 `ExperimentalWarning` 用此法驗不到.
+- **UMD 冒煙要用建置出的檔,不是 `src`**:`require(esm)` 取得者為類別本身或 `{ default }`,由函式庫之匯出寫法決定(13.0.1 以 `'module.exports'` 匯出名使 `require` 直接回類別);以 `src` 跑之全套綠燈證不了這一步.依 `toolg` 之 external、globals 建到暫存夾,以 `require` 與 `import` 各載一次並對本機 SFTP 夾具實際傳輸.
+- **只補測試而不改 `src` 之盤點輪,以鏡像根植入缺陷證明新案有鑑別力**:沒有修前紅可看;於 `./tmp/` 複製 `src`、`test`,分別關掉名稱判定、落點核對與兩者,新增案須在「兩者皆關」與「名稱判定關」時轉紅.只關落點核對 0 紅屬預期(縱深防禦,帳本已記).
+- **敵意向量要想到「防護被植入缺陷拿掉時會寫去哪」**:磁碟相對之名稱(代號後接名稱)取沙盒所在磁碟之代號,解析仍落於本機目標資料夾內;絕對路徑向量指向沙盒內.UNC 向量解析後必在沙盒外,只靠「本機不存在該分享名」使寫入無處落地——這不是沙盒隔離,不得改用任何實際存在之分享.
+

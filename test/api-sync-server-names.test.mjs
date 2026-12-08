@@ -118,6 +118,11 @@ describe('api-sync-server-names', function() {
         ['絕對路徑(磁碟代號與\\)', (c) => `${c.box}\\ESC-bs.txt`, both, false],
         ['裝置命名空間(\\\\?\\)', (c) => `\\\\?\\${c.box}\\ESC-unc.txt`, both, false],
         ['名稱中段反斜線', 'a\\b.txt', both, false],
+        //磁碟代號取沙盒所在者(磁碟相對之解析落於fdLocal內, 任何實作寫出之檔仍在沙盒內); posix之冒號為合法檔名字元, 故只在win32拒
+        ['磁碟相對(代號後接名稱)', (c) => `${c.box.slice(0, 2)}ESC-drv.txt`, both, true],
+        ['僅磁碟代號', (c) => c.box.slice(0, 2), both, true],
+        ['UNC(反斜線)', '\\\\localhost\\wftp-no-share\\ESC-unc2.txt', both, false],
+        ['UNC(斜線)', '//localhost/wftp-no-share/ESC-unc3.txt', both, false],
         ['Windows禁用字元<', 'a<b.txt', both, true],
         ['Windows禁用字元>', 'a>b.txt', both, true],
         ['Windows禁用字元"', 'a"b.txt', both, true],
@@ -199,6 +204,27 @@ describe('api-sync-server-names', function() {
                 let listed = proto === 'FTP' ? res.srv.cmds.filter((s) => /dirE/.test(s)) : res.srv.reqs.filter((v) => v.strs.some((s) => /dirE/.test(s)))
                 assert.strict.deepEqual(listed.length, 0)
             })
+
+            //資料夾名為絕對路徑、磁碟代號、UNC或含分隔字元者: 於遞迴列舉該資料夾之前即拒(列舉之後才由落點核對擋下者不算)
+            for (let [i, [label, dirNameOf, winOnly]] of [
+                ['絕對路徑', (c) => `${c.box.replace(/\\/g, '/')}/ESC-dir`, false],
+                ['反斜線', () => 'a\\ESC-dir', false],
+                ['磁碟相對(代號後接名稱)', (c) => `${c.box.slice(0, 2)}ESC-dir`, true],
+                ['UNC', () => '\\\\localhost\\wftp-no-share\\ESC-dir', false],
+            ].entries()) {
+                it(`資料夾名為${label}: 整次reject, 不列舉該資料夾`, async function() {
+                    if (winOnly && !isWin) {
+                        this.skip()
+                    }
+                    let res = await run(`adir${i}`, (c) => ({
+                        '.': ['good.txt', { name: dirNameOf(c), dir: true }],
+                        [`./${dirNameOf(c)}`]: ['f.txt'],
+                    }))
+                    assertRejected(res, msgLocal)
+                    let listed = proto === 'FTP' ? res.srv.cmds.filter((s) => /ESC-dir/.test(s)) : res.srv.reqs.filter((v) => v.strs.some((s) => /ESC-dir/.test(s)))
+                    assert.strict.deepEqual(listed.length, 0)
+                })
+            }
 
             //資料夾名成為本機路徑段, 套同一規則(含levelLimit邊界上不遞迴之資料夾與空資料夾)
             for (let [i, [label, dirName]] of [['保留名NUL', 'NUL'], ['尾端點', 'sub.'], ['冒號', 'x1:d'], ['問號', 'q?d'], ['星號', 'q*d'], ['控制字元U+0001', 'q\u0001d']].entries()) {

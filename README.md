@@ -106,6 +106,8 @@ A server decides the names it lists, so a hostile or broken server could report 
 
 ## Installation
 
+Requires **Node.js 22.12 or later**. The SFTP library, `ssh2-sftp-client` 13, is an ES module and declares `node >= 22.12`. The package entry `dist/w-ftp.umd.js` (what both `require('w-ftp')` and `import WFtp from 'w-ftp'` load) calls `require()` on that library as soon as it is loaded, so on a Node.js that cannot `require()` ES modules it fails with `ERR_REQUIRE_ESM`, even if you only use FTP. Node.js 22.12.x may print an `ExperimentalWarning` when it first does so.
+
 ### Using npm(ES6 module):
 ```alias
 npm i w-ftp
@@ -1085,6 +1087,10 @@ finally {
 ```
 
 ## Breaking changes
+Next release after 1.0.102:
+
+* **Node.js 22.12 or later is required** (see *Installation*). `ssh2-sftp-client` was raised from `^12.1.1` to `^13.0.1`, and installing now also brings `@types/ssh2` and `@types/node` as runtime dependencies. The new version fixes a path traversal in that library's `downloadDir()` (GHSA-325f-j7f9-hxww). This package does not call `downloadDir()`, and `syncToLocal` already checked every name the server reports (see *Names reported by the server*), so the names it accepts and the API of this package are unchanged.
+
 Next release after 1.0.99:
 
 * **A required remote path that is not given is now rejected.** `syncToRemote(fdLocal)` without `fdRemote` used to upload every local file into the server's current folder (silently, whenever that folder had no sub-folders or `levelLimit` was `1`, overwriting files of the same name) and report success; `syncToLocal` without `fdRemote` listed the current folder. Now `fdRemote` of `syncToLocal` and `syncToRemote` and `fpRemote` of `cwd`, `stat`, `isFile`, `isFolder` and `mkdir` reject when they are `undefined`, `null`, an empty string or not a string (`ftpSyncToRemote: invalid fdRemote: must be a non-empty string`, `ftpStat: invalid fpRemote: ...`, ...), before anything is sent or created locally. FTP `stat()`/`isFile()`/`isFolder()` used to send a bare `MLST` and answer for the current folder, FTP `cwd()` sent a bare `CWD`, and SFTP `stat()` resolved an error object. To use the current folder pass `'.'`. SFTP `cwd` rejected a missing path before too, but its message changes from `ftpCwd: fpRemote is not an effective string` to `ftpCwd: invalid fpRemote: must be a non-empty string`. **A path that is not a string is now rejected on FTP too**, without being converted (a number, an array, an object with a `toString` or a `String` wrapper used to be turned into a string once and sent, so `syncToRemote(local, 2024)` and `cwd(2024)` worked on FTP; pass `'2024'`); SFTP already required a string. **`mkdir` with a missing or non-string path now rejects** (`ftpMkdir: invalid fpRemote: must be a non-empty string`) instead of resolving `'ok'` without doing anything (an array or number used to be converted on FTP and the folders were created). `ls` keeps its default `'.'` and, on FTP, its conversion of a non-string path. See *Path and argument safety*.
