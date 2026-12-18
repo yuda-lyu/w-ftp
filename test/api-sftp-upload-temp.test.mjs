@@ -171,15 +171,61 @@ describe('api-sftp-upload-temp', function() {
         let c = prepareCase(fdBase, 'concurrent-stall', { size: 300000 })
         fs.writeFileSync(`${c.fdSrv}/u.bin`, c.old)
         let stall = true
+        let opened = 0
         let { ftp } = await connect(c, {
             timeLimit: 1500,
-            hooks: { WRITE: ({ respond }) => (stall ? null : respond()) },
+            hooks: {
+                OPEN: ({ write, respond }) => {
+                    respond()
+                    if (write && ++opened === 2) {
+                        //兩個傳輸計時器皆已上膛(上膛後才開啟遠端檔): 佔住事件迴圈至兩個時限皆到期, 使兩者於同一輪計時器階段到期;
+                        //  否則第一個到期而銷毀共用連線時第二個可能尚未到期, 改以連線錯誤結束(見下一案)
+                        let t = Date.now()
+                        while (Date.now() - t < 1550) {
+                            //忙等: 刻意佔住事件迴圈
+                        }
+                    }
+                },
+                WRITE: ({ respond }) => (stall ? null : respond()),
+            },
         })
         let [e1, e2] = await Promise.all([
             rejected(ftp.upload(c.fpLocal, './t.bin'), '併發1'),
             rejected(ftp.upload(c.fpLocal, './u.bin'), '併發2'),
         ])
         assert.strict.deepEqual([e1, e2], ['ftpUploadCore timeout[1500]', 'ftpUploadCore timeout[1500]'])
+        assertFile(c.fpSrv, c.old, '舊目標1不變')
+        assertFile(`${c.fdSrv}/u.bin`, c.old, '舊目標2不變')
+        assert.strict.deepEqual(leftovers(c.fdSrv), [])
+        stall = false
+        await reuse(ftp, c)
+    })
+
+    //規則帳本之已知限制: 逾時銷毀連線會一併中斷同一實例併發中之其他操作
+    it('同一實例兩個上傳, 先者逾時銷毀共用連線時後者未到期: 後者以連線錯誤reject, 兩者皆清掉暫存, 實例可續用', async function() {
+        let c = prepareCase(fdBase, 'concurrent-sibling', { size: 300000 })
+        fs.writeFileSync(`${c.fdSrv}/u.bin`, c.old)
+        let stall = true
+        let openedA = signal()
+        let { ftp } = await connect(c, {
+            timeLimit: 2000,
+            hooks: {
+                OPEN: ({ write, respond }) => {
+                    respond()
+                    if (write) {
+                        openedA.fire()
+                    }
+                },
+                WRITE: ({ respond }) => (stall ? null : respond()),
+            },
+        })
+        let p1 = rejected(ftp.upload(c.fpLocal, './t.bin'), '先者')
+        await openedA.wait()
+        await new Promise((resolve) => setTimeout(resolve, 1000)) //後者之時限較先者晚至少1000ms到期(情境本身, 非容差)
+        let p2 = rejected(ftp.upload(c.fpLocal, './u.bin'), '後者')
+        let [e1, e2] = await Promise.all([p1, p2])
+        assert.strict.deepEqual(e1, 'ftpUploadCore timeout[2000]')
+        assert.strict.deepEqual(msgOf(e2), 'ftpUpload: transfer failed (CLOSED), fpRemote is not changed')
         assertFile(c.fpSrv, c.old, '舊目標1不變')
         assertFile(`${c.fdSrv}/u.bin`, c.old, '舊目標2不變')
         assert.strict.deepEqual(leftovers(c.fdSrv), [])

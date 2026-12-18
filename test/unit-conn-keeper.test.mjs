@@ -26,7 +26,7 @@ describe('unit-conn-keeper', function() {
     })
 
     //mk, 以假連線建立保管者: 第1條立即就緒, 其後各條由對應之閘門決定就緒; replayGate非null時重放停在閘門
-    let mk = ({ replayGate = null } = {}) => {
+    let mk = ({ replayGate = null, replayFn = null } = {}) => {
         let links = []
         let gates = []
         let open = () => {
@@ -40,8 +40,8 @@ describe('unit-conn-keeper', function() {
             gates.push(g)
             return link
         }
-        let replay = replayGate === null ? null : () => replayGate.wait()
-        let keeper = connKeeper({ open, canReconnect: () => true, replay, timeLimit: 60000 })
+        let replay = replayFn !== null ? replayFn : (replayGate === null ? null : () => replayGate.wait())
+        let keeper = connKeeper({ open, replay, timeLimit: 60000 })
         return { keeper, links, gates }
     }
 
@@ -57,6 +57,33 @@ describe('unit-conn-keeper', function() {
         let p = keeper.reconnect(old, { setCancel })
         return { p, cancel: () => box.cancel() }
     }
+
+    //重放失敗之代碼(規則R-CN-02、R-CN-03): 固定詞彙或回應碼; 取不到者用連線之死因代碼, 不回顯外來字串
+    it('重放失敗: reconnect以{ kind: replay, code }reject並清空連線; code取自重放錯誤, 非固定詞彙者用連線死因代碼', async function() {
+        let dieThenFail = (link) => {
+            link.markDead('ECONNRESET')
+            return Promise.reject('ftpLs: the connection to the server is closed (ECONNRESET)')
+        }
+        let cases = [
+            [() => Promise.reject({ code: 550 }), '550'],
+            [() => Promise.reject({ code: 'ENOTDIR' }), 'ENOTDIR'],
+            [() => Promise.reject({ code: 'no such /home/u1' }), 'CLOSED'],
+            [() => Promise.reject({}), 'CLOSED'],
+            [dieThenFail, 'ECONNRESET'],
+        ]
+        for (let [i, [replayFn, code]] of cases.entries()) {
+            let { keeper, links, gates } = mk({ replayFn })
+            await keeper.connect(null)
+            links[0].destroy()
+            let p = settleWithin(keeper.reconnect(links[0]), 3000)
+            gates[1].open()
+            let r = await p
+            assert.ok(r.settled && !r.ok, `第${i}案須reject`)
+            assert.strict.deepEqual(r.err, { kind: 'replay', code }, `第${i}案`)
+            assert.strict.deepEqual(links[1].dead, true, `第${i}案: 新連線須銷毀`)
+            assert.ok(!keeper.current(), `第${i}案: 須清空連線`)
+        }
+    })
 
     it('取消重新連線(未併入他方): 其後之要求另起新嘗試, 不併入已取消者(規則R-CN-04)', async function() {
         let { keeper, links, gates } = mk()

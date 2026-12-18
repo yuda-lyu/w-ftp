@@ -1,6 +1,6 @@
 {
   "name": "w-ftp",
-  "version": "1.0.110",
+  "version": "1.0.111",
   "description": "FTP與SFTP之連線、列舉、上下傳與資料夾同步工具",
   "main": "dist/w-ftp.umd.js",
   "dependencies": {
@@ -10,7 +10,7 @@
   },
   "devDependencies": {
     "ssh2": "^1.17.0",
-    "w-package-tools": "^1.1.40"
+    "w-package-tools": "^1.1.41"
   },
   "scripts": {
     "test": "mocha --parallel \"test/*.test.mjs\" --timeout 180000",

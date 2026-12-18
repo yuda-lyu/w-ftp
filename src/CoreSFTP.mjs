@@ -15,6 +15,7 @@ import getFileName from 'wsemi/src/getFileName.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import SFTPClient from 'ssh2-sftp-client'
 import { ms2time } from './timeField.mjs'
 import sepTreeFolders from './sepTreeFolders.mjs'
@@ -26,10 +27,11 @@ import connKeeper from './connKeeper.mjs'
 import chkRemoteArg from './chkRemoteArg.mjs'
 import readConnOpt from './readConnOpt.mjs'
 import callUserCb from './callUserCb.mjs'
+import genOpErr from './genOpErr.mjs'
 
 
-//msgNotFolder, cwd之目標不存在或非資料夾時之固定訊息
-let msgNotFolder = `ftpCwd: can not change the working directory, fpRemote is not a folder`
+//msgNotFolder, cwd之目標不存在或非資料夾時之固定訊息(V19: 目標須為既有資料夾)
+let msgNotFolder = `ftpCwd: invalid fpRemote: must be an existing folder`
 
 
 function CoreSFTP(opt = {}) {
@@ -37,6 +39,10 @@ function CoreSFTP(opt = {}) {
     //hostname, port, username, password, timeLimit, fdDownloadTemp, 建構設定經wsemi getOptReader讀取(單一擁有者readConnOpt, 規則R-OPT-02、R-OPT-03):
     //  hostname、username、password、fdDownloadTemp為嚴格鍵(無效即拋錯, opt非一般物件拋'invalid opt: must be a readable object'), 訊息為固定詞彙, 不回顯傳入值; port、timeLimit無效時改用預設
     let { hostname, port, username, password, timeLimit, fdDownloadTemp } = readConnOpt(opt, 22)
+
+
+    //toOpErr, 伺服器回應與傳輸錯誤轉為固定訊息與code之Error, 原錯誤(遮罩憑證)置於errOrigin(規則R-MSG-02)
+    let toOpErr = genOpErr({ username, password })
 
 
     //cwdNow, 使用者以cwd設定之工作資料夾(伺服器端絕對路徑); SFTP協定無工作資料夾, 由本套件保存並解析相對路徑, 未設定為null(相對路徑交伺服器以登入資料夾解析)
@@ -128,21 +134,46 @@ function CoreSFTP(opt = {}) {
     }
 
 
-    //keeper, 本套件主動銷毀(逾時、上傳中止)之連線於下一個操作自動重新連線; 伺服器斷線者(原版即不自動重連)須再conn
+    //replay, 重新連線後沿用以cwd設定之工作資料夾: SFTP無伺服器端工作資料夾, 須確認其仍為資料夾, 否則其後之相對路徑指向他處(比照FTP重放cwd, 失敗即清空連線而須再conn, 規則R-CN-02)
+    async function replay(link, limit) {
+        let fd = cwdNow
+        if (fd === null) {
+            return
+        }
+        let st = await connKeeper.reqLink(link, (client) => client.stat(fd), { op: 'ftpCwd', timeLimit: limit, msgTimeout: `ftpCwd timeout[${limit}]`, stage: 'reconnect', mapErr })
+        if (get(st, 'isDirectory') !== true) {
+            return Promise.reject({ code: 'ENOTDIR' })
+        }
+    }
+
+
+    //keeper, 連線被伺服器關閉(閒置逾時等)或由本套件銷毀(逾時、上傳中止)者, 下一個操作重新連線並沿用工作資料夾(與FTP同一機制)
     let keeper = connKeeper({
         open: openLink,
-        canReconnect: (link) => link.dropped,
+        replay,
         timeLimit,
     })
 
 
-    //mapErr, 連線已中斷者一律回固定訊息, 其餘(伺服器之回應)沿用原錯誤
+    //mapErr, 連線已中斷者一律回固定訊息, 其餘(伺服器之回應)轉為固定訊息與code
     function mapErr(err, link, op) {
         if (link.dead || !link.client.sftp) {
             link.markDead('CLOSED')
             return connKeeper.msgClosed(op, link.code)
         }
-        return err
+        return toOpErr(err, `${op}: the server request failed`)
+    }
+
+
+    //rejectTransfer, 傳輸與建資料夾階段之錯誤轉為固定訊息與code; 延後一輪使連線之關閉事件先行處理, 連線已中斷而原錯誤無code者用死因代碼
+    function rejectTransfer(link, msg, tail) {
+        return (err) => {
+            return new Promise((resolve, reject) => {
+                setImmediate(() => {
+                    reject(toOpErr(err, msg, tail, link.dead ? link.code : 'UNKNOWN'))
+                })
+            })
+        }
     }
 
 
@@ -194,7 +225,7 @@ function CoreSFTP(opt = {}) {
     async function ftpLs(fdRemote = '.', optCall = {}) {
 
         //check
-        chkRemoteArg.sftp(fdRemote, 'ftpLs', 'fdRemote')
+        fdRemote = chkRemoteArg.sftpOpt(fdRemote, 'ftpLs', 'fdRemote')
 
         //acquire
         let trace = downloadViaTemp.traceOf(optCall)
@@ -388,7 +419,7 @@ function CoreSFTP(opt = {}) {
                     return Promise.reject(err)
                 }
                 file = {
-                    err: err.toString(),
+                    err: get(err, 'errOrigin', err).toString(), //stat之結果照舊帶伺服器原文(文件載明之欄位), 憑證已遮罩
                 }
             })
         // console.log('file', file)
@@ -490,7 +521,7 @@ function CoreSFTP(opt = {}) {
         return new Promise((resolve, reject) => {
             let sftp = client.sftp
             if (!sftp) {
-                reject(new Error('No SFTP connection available'))
+                reject(Object.assign(new Error('No SFTP connection available'), { code: 'CLOSED' }))
                 return
             }
             let handle = null
@@ -504,7 +535,7 @@ function CoreSFTP(opt = {}) {
             //onClose, 連線於傳輸中關閉(如quit、伺服器斷線或逾時銷毀)時結束, 先讓待回應之指令以其錯誤結束
             let onClose = () => {
                 setImmediate(() => {
-                    finish(new Error('connection closed during transfer'))
+                    finish(Object.assign(new Error('connection closed during transfer'), { code: 'CLOSED' }))
                 })
             }
 
@@ -633,9 +664,9 @@ function CoreSFTP(opt = {}) {
         let fdLocal = path.dirname(fpLocal)
         // console.log('fdLocal', fdLocal)
 
-        //check fdLocal
+        //check fdLocal, 建不出者及早以固定訊息失敗(先於任何連線操作, 規則R-FS-02); followLink使指向資料夾之連結(junction下載夾)照舊可用
         if (!fsIsFolder(fdLocal)) {
-            fsCreateFolder(fdLocal)
+            chkFsResult(fsCreateFolder(fdLocal, { followLink: true }), 'ftpDownload: can not create the folder of fpLocal')
         }
 
         //fpTarget, 於呼叫時以工作資料夾解析, 其後cwd不影響本次下載
@@ -728,7 +759,7 @@ function CoreSFTP(opt = {}) {
                         return
                     }
 
-                    //onDead, 連線銷毀後fastGet可能永不回呼; 其自身之錯誤(伺服器斷線)先行, 沿用原錯誤
+                    //onDead, 連線銷毀後fastGet可能永不回呼; 其自身之錯誤(伺服器斷線)可能先行
                     let off = link.onDead(() => {
                         setImmediate(() => {
                             reject(connKeeper.msgClosed('ftpDownload', link.code))
@@ -768,6 +799,7 @@ function CoreSFTP(opt = {}) {
                         })
 
                 })
+                    .catch(rejectTransfer(link, 'ftpDownload: transfer failed', ', fpLocal is not changed'))
 
             },
         })
@@ -804,13 +836,14 @@ function CoreSFTP(opt = {}) {
                 if (fd === '' || fd === '.') {
                     return
                 }
-                if (!link.client.sftp) { //伺服器已斷線: 以固定訊息失敗, 其後之reconnect重新連線(比照無資料夾之目標於清理時重新連線)
+                if (!link.client.sftp) { //取得連線後、建資料夾前伺服器斷線: 以固定訊息失敗, 其後之reconnect重新連線(比照無資料夾之目標於清理時重新連線)
                     let msg = connKeeper.msgClosed('ftpUpload', link.code || 'CLOSED')
                     dead = true
                     link.destroy()
                     throw msg
                 }
                 await sftpMkdirp(link.client, fd, active)
+                    .catch((err) => rejectTransfer(link, 'ftpUpload: can not create the folder of fpRemote', ', fpRemote is not changed')(err))
             },
             put: (fpTemp, active) => {
                 //sftpPutFile, 寫入遠端暫存名
@@ -827,6 +860,7 @@ function CoreSFTP(opt = {}) {
                         })
                     }
                 })
+                    .catch((err) => rejectTransfer(link, 'ftpUpload: transfer failed', ', fpRemote is not changed')(err))
             },
             size: async (fp) => {
                 let st = await link.client.stat(fp)
@@ -929,13 +963,20 @@ function CoreSFTP(opt = {}) {
         }
 
         //check
-        if (!fsIsFile(fpLocal)) {
+        if (!fsIsFile(fpLocal, { followLink: true })) { //指向檔案之連結照跟隨取其內容(與同步之上傳一致, 規則R-LK-01)
             pm.reject(`ftpUpload: fpLocal is not a file`)
             return pm
         }
 
-        //statSync
-        let stat = fs.statSync(fpLocal)
+        //statSync, 種類檢查後來源可能已消失, 原生錯誤之訊息帶本機路徑, 不外傳
+        let stat = null
+        try {
+            stat = fs.statSync(fpLocal)
+        }
+        catch (err) {
+            pm.reject(toOpErr(err, 'ftpUpload: can not read fpLocal', ', fpRemote is not changed'))
+            return pm
+        }
 
         //fileSize
         let fileSize = get(stat, 'size', 0)
@@ -951,20 +992,18 @@ function CoreSFTP(opt = {}) {
         //fpTarget, 於呼叫時以工作資料夾解析, 其後cwd不影響本次上傳
         let fpTarget = rpFile(fpRemote)
 
-        //link, 本套件曾銷毀(逾時)之連線於此重新連線; 伺服器斷線者原樣交上傳流程(沿用其失敗處置: 清理時中止並重新連線, 使實例其後可用)
-        let link = keeper.current()
-        if (!(link.dead && !link.dropped)) {
-            let errConn = null
-            await keeper.acquire('ftpUpload', downloadViaTemp.traceOf(optCall))
-                .then((v) => {
-                    link = v
-                }, (err) => {
-                    errConn = err
-                })
-            if (errConn !== null) {
-                pm.reject(errConn)
-                return pm
-            }
+        //link, 本次上傳固定使用此連線(已中斷者於此重新連線)
+        let link = null
+        let errConn = null
+        await keeper.acquire('ftpUpload', downloadViaTemp.traceOf(optCall))
+            .then((v) => {
+                link = v
+            }, (err) => {
+                errConn = err
+            })
+        if (errConn !== null) {
+            pm.reject(errConn)
+            return pm
         }
 
         //uploadViaTemp, 先寫入遠端暫存名, 傳輸成功且大小相符才改名為fpRemote, 失敗時刪除暫存、舊fpRemote不動; 各階段以timeLimit計時

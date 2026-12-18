@@ -242,18 +242,17 @@ function reqLink(link, run, o) {
 /**
  * 單一實例之連線保管者
  *
- * 重新連線: 僅canReconnect(link)為true之已死連線才重新連線(同一死連線併發要求者共用同一次嘗試); 就緒後執行replay(重放使用者狀態), 重放失敗即清空目前連線(須重新conn, 免於相對路徑指向他處);
+ * 重新連線: 就緒過而已死之連線(伺服器關閉或本套件銷毀)於下一個操作重新連線(同一死連線併發要求者共用同一次嘗試); 就緒後執行replay(重放使用者狀態), 重放失敗即清空目前連線(須重新conn, 免於相對路徑指向他處);
  * 連不上者保留死連線, 下一個操作再試; 嘗試期間另有conn換上新連線者改用之(待其就緒);
  * 取消(reconnect之setCancel所給函數, 他方已併入同一嘗試者不取消; cancelPending(old)供quit)後之要求者另起新嘗試, 重放中取消者一併清空連線
  *
  * @param {Object} o 輸入設定物件
  * @param {Function} o.open 輸入建立新連線之函數, 回傳連線包裝物件(已setReady)
- * @param {Function} o.canReconnect 輸入判定死連線可否自動重新連線之函數(link)
- * @param {Function} [o.replay=null] 輸入重新連線後重放使用者狀態之函數(link, timeLimit)
+ * @param {Function} [o.replay=null] 輸入重新連線後重放使用者狀態之函數(link, timeLimit), reject之值若帶code(數字或固定詞彙字串)即列入還原失敗之訊息
  * @param {Integer} o.timeLimit 輸入逾時毫秒
  * @returns {Object} 回傳{ current(), connect(trace), refuse(), acquire(op, trace), reconnect(old, o), cancelPending(old), clearIf(link) }
  */
-function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
+function connKeeper({ open, replay = null, timeLimit }) {
     let current = null
     let pending = null //進行中之重新連線{ old, p, joined(併入之他方數), replaying, cancel() }
 
@@ -365,7 +364,8 @@ function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
                     return adopt()
                 }
                 clearIf(old) //無法重放使用者狀態, 不沿用
-                let code = typeof get(err, 'code') === 'number' ? String(err.code) : (link.code || 'CLOSED')
+                let c = get(err, 'code') //FTP回應碼與SFTP狀態碼為數字, ssh2-sftp-client與本套件之代碼為固定詞彙字串
+                let code = typeof c === 'number' ? String(c) : (isestr(c) && reCode.test(c) ? c : (link.code || 'CLOSED'))
                 return Promise.reject({ kind: 'replay', code })
             }
         }
@@ -422,7 +422,7 @@ function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
         }
     }
 
-    //acquire, 取得供操作op使用之連線: 未conn或已quit者reject; conn未就緒者等待; 死連線可重新連線者重新連線(事件'reconnect'), 否則reject
+    //acquire, 取得供操作op使用之連線: 未conn或已quit者reject; conn未就緒者等待; 就緒過而已死之連線重新連線(事件'reconnect')
     let acquire = async (op, trace) => {
         let emit = (ok) => {
             if (trace) {
@@ -443,9 +443,6 @@ function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
             }
             if (!link.ready) { //conn本身失敗(其reject由conn回報)
                 return Promise.reject(msgNotInit)
-            }
-            if (!canReconnect(link)) {
-                return Promise.reject(msgClosed(op, link.code))
             }
             let r = null
             try {

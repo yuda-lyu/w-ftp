@@ -8,6 +8,7 @@ import readConnOpt from './readConnOpt.mjs'
  *
  * 連線可用(FTP為收到伺服器歡迎訊息220，SFTP為完成連線並開啟SFTP通道)才resolve，並以WFtp之opt.timeLimit計時；連不上時以固定訊息reject(`ftpConn: can not connect to the server (<code>)`，逾時為`ftpConn timeout[timeLimit]`)，不會造成未捕捉例外，<code>為Node錯誤碼、FTP回應碼或'AUTHENTICATION'、'HANDSHAKE_TIMEOUT'、'CLOSED'、'UNKNOWN'。conn尚未完成即呼叫之操作會等待其完成；conn失敗後實例視為未連線(quit仍可呼叫)。
  * 連線建立後之中斷與重新連線見README之Connection behavior。conn會重設以cwd切換之工作資料夾。
+ * 連線後各操作之伺服器回應與傳輸錯誤以Error拒絕：message為固定詞彙`<操作名>: <原因> (<code>)`(不含路徑與伺服器原文)、code沿用原錯誤、errOrigin為原錯誤(憑證經遮罩)，見README之Errors。
  * FTP之帳號與密碼含控制字元(U+0000～U+001F、U+007F)者，於建立任何連線前reject(`ftpConn: invalid opt.username: must not contain control characters`，密碼為`... opt.password ...`)，比照其他連線失敗(實例視為未連線，quit仍可呼叫)；結尾帶換行者(如自檔案讀入之密碼)亦拒絕，見README之Path and argument safety。
  *
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
@@ -92,7 +93,8 @@ async function quit(opt = {}) {
  * 遍歷伺服器上指定資料夾內檔案清單資訊
  *
  * 時間欄位(FTP之mtime、SFTP之atime與mtime)為主機本機時間字串'YYYY-MM-DDTHH:mm:ssZ'，無法解析者(含SFTP伺服器未回報時間屬性)為''；FTP之列表時刻視為格林威治時間。
- * 以WFtp之opt.timeLimit計時，到時reject(`ftpLs timeout[timeLimit]`)並銷毀本次所用之連線；控制連線於回覆前中斷即reject(`ftpLs: the connection to the server is closed (<code>)`)。下一個操作自動重新連線(SFTP限由本套件銷毀者)。
+ * 以WFtp之opt.timeLimit計時，到時reject(`ftpLs timeout[timeLimit]`)並銷毀本次所用之連線；控制連線於回覆前中斷即reject(`ftpLs: the connection to the server is closed (<code>)`)。下一個操作自動重新連線(伺服器關閉之連線亦同)並沿用工作資料夾，見README之Connection behavior。
+ * fdRemote非必填：未給(undefined、null)取預設'.'；給了須為非空之原始字串，空字串、數字、布林、陣列、物件(含有toString者)與包裝字串一律reject(`ftpLs: invalid fdRemote: must be a non-empty string`)，不轉字串、不送出任何指令。
  * fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線前reject(FTP `ftpLs: invalid fdRemote: must not contain control characters`，SFTP `ftpLs: invalid fdRemote: must not contain a NUL character`)；FTP另拒首尾含空白(String.prototype.trim之定義)者(`ftpLs: invalid fdRemote: must not start or end with whitespace characters`)，見README之Path and argument safety。
  *
  * @param {String} opt.fdRemote 輸入伺服器上指定資料夾字串
@@ -292,10 +294,10 @@ async function download(fpRemote, fpLocal, cbProcess = null, opt = {}) {
  * 改名：SFTP用posix-rename@openssh.com擴充覆蓋(原子)，伺服器未支援或拒絕時改用一般rename；FTP用RNFR/RNTO。伺服器之rename不覆蓋既有檔時(部分FTP伺服器、無該擴充之SFTP伺服器)，改依序「舊檔改為暫存名(`<檔名>.<行程id>.<隨機碼>.old`)、暫存改為fpRemote、刪除舊檔暫名」，此時非原子(兩次改名之間fpRemote不存在)，中途失敗會嘗試把舊檔改回。
  * 伺服器須允許改名與刪除；不允許改名者reject(`ftpUpload: can not rename the temporary file to fpRemote (<code>), fpRemote is not changed`)，新內容已就位但舊檔暫名刪不掉者reject(`ftpUpload: fpRemote is updated, but can not remove the old file kept under a temporary name in the same folder`)。
  *
- * 失敗訊息(固定詞彙，不含路徑與伺服器訊息)：傳輸本身之錯誤且暫存已清除時沿用原錯誤；暫存刪不掉者訊息後綴`, can not remove the remote temporary file`(傳輸錯誤改為`ftpUpload: transfer failed (<code>), ...`)；大小不符`ftpUpload: uploaded size[N] does not match local size[M], fpRemote is not changed`；本機檔改變`ftpUpload: fpLocal was changed during upload, fpRemote is not changed`；查不到暫存大小`ftpUpload: can not get the size of the uploaded temporary file (<code>), fpRemote is not changed`(FTP伺服器不支援SIZE者上傳一律如此)；交換退路中舊檔仍(或可能仍)以暫名保留者訊息含`the old file of fpRemote is kept under a temporary name in the same folder`(或`may be kept`)。
+ * 失敗訊息(固定詞彙，不含路徑與伺服器訊息)：建立遠端資料夾或傳輸本身失敗且暫存已清除時reject Error(`ftpUpload: can not create the folder of fpRemote (<code>), fpRemote is not changed`、`ftpUpload: transfer failed (<code>), fpRemote is not changed`，見README之Errors)；暫存刪不掉者訊息後綴`, can not remove the remote temporary file`(傳輸錯誤改為`ftpUpload: transfer failed (<code>), ...`)；大小不符`ftpUpload: uploaded size[N] does not match local size[M], fpRemote is not changed`；本機檔改變`ftpUpload: fpLocal was changed during upload, fpRemote is not changed`；查不到暫存大小`ftpUpload: can not get the size of the uploaded temporary file (<code>), fpRemote is not changed`(FTP伺服器不支援SIZE者上傳一律如此)；交換退路中舊檔仍(或可能仍)以暫名保留者訊息含`the old file of fpRemote is kept under a temporary name in the same folder`(或`may be kept`)。
  *
  * 逾時：建立資料夾、傳輸、核對大小、改名各階段分別以WFtp之opt.timeLimit計時(傳輸自開始起計，大檔須自行給較大值)，到時中止(銷毀本次所用之連線，FTP含數據socket，不再送出資料)、以同一設定重新連線(FTP重放曾成功之cwd)、刪除暫存後reject(`ftpUploadCore timeout[timeLimit]`；改名階段為`ftpUploadCore timeout[timeLimit] while renaming, fpRemote may or may not be updated`)；清理、還原與重新連線各步以min(timeLimit, 10000)毫秒為限。
- * 中止會一併中斷同一實例上同時進行之其他操作(如併發之下載)；使用者已quit者不重新連線。控制連線於上傳開始前已中斷者，FTP先重新連線並重放cwd(失敗訊息見README之Connection behavior)；SFTP由伺服器斷線者沿用上傳之失敗處置(本次reject，其後實例重新連線)。行程崩潰或連線無法恢復而殘留之遠端暫存名不會自動清除。目標既有檔之權限與擁有者不保留(新檔依伺服器預設)；目標為符號連結者改由新檔取代該連結。
+ * 中止會一併中斷同一實例上同時進行之其他操作(如併發之下載)；使用者已quit者不重新連線。控制連線於上傳開始前已中斷者先重新連線(FTP重放cwd，SFTP確認工作資料夾仍存在)，失敗訊息見README之Connection behavior。行程崩潰或連線無法恢復而殘留之遠端暫存名不會自動清除。目標既有檔之權限與擁有者不保留(新檔依伺服器預設)；目標為符號連結者改由新檔取代該連結。
  *
  * @param {String} opt.fpLocal 輸入本機指定檔案字串
  * @param {String} opt.fpRemote 輸入伺服器上指定檔案字串
@@ -538,7 +540,7 @@ async function mkdir(fpRemote, opt = {}) {
  * 伺服器變更工作路徑資料夾
  *
  * FTP送出CWD指令並回傳伺服器回應，成功之cwd於重新連線時依序重放，無法重放時reject(須重新conn)。
- * SFTP協定無工作資料夾，由本套件保存：目標存在且為資料夾時resolve其絕對路徑字串，其後各操作之相對路徑以其解析；目標不存在或非資料夾時reject(`ftpCwd: can not change the working directory, fpRemote is not a folder`)。conn重設工作資料夾。
+ * SFTP協定無工作資料夾，由本套件保存：目標存在且為資料夾時resolve其絕對路徑字串，其後各操作之相對路徑以其解析；目標不存在或非資料夾時reject(`ftpCwd: invalid fpRemote: must be an existing folder`)。重新連線後確認該資料夾仍為資料夾，否則reject(須重新conn，見README之Connection behavior)。conn重設工作資料夾。
  * 以WFtp之opt.timeLimit計時，到時reject並銷毀本次所用之連線。
  * fpRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(`ftpCwd: invalid fpRemote: must be a non-empty string`，兩協定同一訊息；改前FTP會送出無參數之CWD，SFTP之訊息為`ftpCwd: fpRemote is not an effective string`)，不送出任何指令，亦不列入重放。
  * fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線之前reject(FTP `ftpCwd: invalid fpRemote: must not contain control characters`，SFTP `ftpCwd: invalid fpRemote: must not contain a NUL character`)，亦不列入重新連線時之重放；FTP首尾含空白者同樣拒絕(`ftpCwd: invalid fpRemote: must not start or end with whitespace characters`)。

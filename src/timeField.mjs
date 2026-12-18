@@ -1,5 +1,5 @@
 import isestr from 'wsemi/src/isestr.mjs'
-import istimeTZ from 'wsemi/src/istimeTZ.mjs'
+import timeTZ2ms from 'wsemi/src/timeTZ2ms.mjs'
 import date2str from 'wsemi/src/date2str.mjs'
 
 
@@ -62,10 +62,11 @@ function modify2time(v) {
     }
     let leap = m[4] === '23' && m[5] === '59' && m[6] === '60'
     let t = `${m[1]}-${m[2]}-${m[3]}T${m[4]}:${m[5]}:${leap ? '59' : m[6]}+00:00`
-    if (!istimeTZ(t)) {
+    let ms = timeTZ2ms(t)
+    if (ms === null) {
         return ''
     }
-    return ms2time(Date.parse(t) + (leap ? 1000 : 0))
+    return ms2time(ms + (leap ? 1000 : 0))
 }
 
 

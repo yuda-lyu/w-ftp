@@ -17,6 +17,7 @@ describe('unit-error-messages', function() {
         'chkRemoteArg.mjs': ['name'], //參數名
         'ftpSyncToLocal.mjs': ['fileLocal.size', 'fileRemote.size'], //同步結果之reason欄(資料), 只含觀測之大小
         'ftpSyncToRemote.mjs': ['fileLocal.size', 'fileRemote.size'],
+        'genOpErr.mjs': ['tail'], //固定詞彙: 呼叫端傳入之字面量後綴(如', fpLocal is not changed')
     }
 
     //walk, 深度優先走訪AST, visit(node, inMessage): inMessage表該節點位於reject、throw、new Error之引數內

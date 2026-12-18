@@ -1,6 +1,7 @@
 import fs from 'fs'
 import path from 'path'
 import assert from 'assert'
+import { mock } from 'node:test'
 import w from 'wsemi'
 import ftpTreeFilesInLocalAndRemote from '../src/ftpTreeFilesInLocalAndRemote.mjs'
 import ftpSyncToRemote from '../src/ftpSyncToRemote.mjs'
@@ -94,6 +95,44 @@ describe('unit-ftp-tree-files-local', function() {
         assert.strict.deepEqual(fs3.path, path.resolve(fdLocal, 'def/ijk/z3.txt'))
         assert.strict.deepEqual(r.fsLocal.length, 3) //空資料夾與資料夾本身不列入
         assert.strict.deepEqual(r.fsRemote, [])
+    })
+
+    //讀不到大小之檔(非連結)以固定訊息與code拒絕, 原生錯誤之訊息帶路徑不外傳(規則R-LK-01)
+    it('列舉後讀不到大小之檔(非連結): 固定訊息與code整批reject, 不帶路徑; 無code者為UNKNOWN', async function() {
+        let fpBad = path.resolve(fdLocal, 'abc/z2.txt')
+        for (let [code, nReadDirFail] of [['EACCES', false], [undefined, false], ['EPERM', true]]) {
+            let statReal = fs.statSync
+            let readReal = fs.readdirSync
+            let nStat = 0
+            mock.method(fs, 'statSync', (p, ...args) => {
+                //第1次為fsTreeFolder列舉判種類, 之後為本套件讀大小
+                if (path.resolve(String(p)) === fpBad && ++nStat >= 2) {
+                    let e = new Error(`${code}: mock, stat '${p}'`)
+                    e.code = code
+                    throw e
+                }
+                return statReal(p, ...args)
+            })
+            if (nReadDirFail) { //上層資料夾亦列舉不到者, 不得誤判為連結
+                mock.method(fs, 'readdirSync', (p, ...args) => {
+                    if (nStat >= 2) {
+                        throw new Error('mock')
+                    }
+                    return readReal(p, ...args)
+                })
+            }
+            let err = null
+            try {
+                await ftpTreeFilesInLocalAndRemote('.', fdLocal, { ftpLs: ftpLsEmpty, toRemote: true })
+            }
+            catch (e) {
+                err = e
+            }
+            mock.restoreAll()
+            assert.ok(err instanceof Error, `須reject(${code})`)
+            assert.strict.deepEqual(err.message, 'ftpSyncToRemote: can not read a file in fdLocal')
+            assert.strict.deepEqual(err.code, code || 'UNKNOWN')
+        }
     })
 
     it('ftpSyncToRemote未給levelLimit: 全部層級之本機檔案皆納入同步(本機端不短少)', async function() {

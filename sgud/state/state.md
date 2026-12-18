@@ -44,7 +44,7 @@
 
 - **現況**:規則 R-SN-01～R-SN-04、R-FS-01、R-MSG-01 皆已實作(見 `sgud/rule/rulebook.md`;排程第 716 項接續輪已含於 1.0.84;第 728 項之改用尚未發布,依賴 wsemi 1.9.86):`syncToLocal` 對 `../`、絕對路徑、磁碟代號、UNC 與 Windows 無法原樣儲存之名稱(含 `< > " \| ? *` 與控制字元 U+0001～U+001F)、各平台含反斜線之名稱、僅大小寫不同之兩檔,整次以固定訊息 reject,任何寫檔前(名稱判定經 wsemi `isFileName`、落點經 `isPathInside`);`syncToRemote` 只拒非單一名稱(本地 `isEntry`,遠端名稱可含反斜線等);本機資料夾判定經 wsemi `fsIsFolder`(掛載點型目錄連結不算資料夾);失敗訊息不回顯輸入值;單一擁有者 `src/chkServerName.mjs`.
 - **測試**:`test/unit-server-name.test.mjs`、`test/api-sync-server-names.test.mjs`、`test/api-error-echo.test.mjs`、`test/unit-error-messages.test.mjs`(AST 盤點守門);夾具 `fakeFtpServer`、`fakeSftpServer`(`hooks.RESOLVE`、`READDIR` 之 `reply` 可指定目錄與大小).
-- **已知缺口**:既有之連結或目錄連接點(下載寫入跟隨、列舉不遞迴)、8.3 短名、macOS 大小寫衝突未處理(帳本〈已知限制〉);非 Windows 之平台只實測純函式(以 `platform` 參數),未於實機跑整合案;含 Windows 禁用字元之名稱為整次 reject 而非逐檔略過(是否改逐檔失敗待裁示);下載之本機父資料夾建立失敗之回傳未檢查,於後續步驟才以其他訊息呈現.
+- **已知缺口**:指向檔案之連結照跟隨(指向資料夾之連結與懸空連結已改為整批 reject,見後述第 1326 項)、8.3 短名、macOS 大小寫衝突未處理(帳本〈已知限制〉);非 Windows 之平台只實測純函式(以 `platform` 參數),未於實機跑整合案;含 Windows 禁用字元之名稱為整次 reject 而非逐檔略過(是否改逐檔失敗待裁示).
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫已發布版與目前 `src`)皆 101 通過.該下游若自行以列舉名稱組本機路徑,本庫之檢查涵蓋不到(README 已寫使用端須自行檢查).
 - **最近一次驗證**:2026-11-29(本機 Windows 11、Node 24.22.1、wsemi 1.9.86):全套 897 案,896 通過、1 略過(實機跨磁碟案,本機單碟);修前紅與變異(第 728 項 19 個植入全殺;第 716 項 123 個)見規則帳本;eslint 0、`.jsdoc` 實跑無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定正常同步與上傳、敵意名稱拒絕如預期;尚未發布.
 
@@ -74,7 +74,7 @@
   - **暫存區殘留清理與改名重試**(FT6、FT7):存活判定經 `isPidAlive`(其前以 `iseint` 擋無效行程 id,無效者視為存在),改名占用重試經 `pmRetry`;行為不變.
   - **本機相對路徑之分隔字元**(FT18):只在 Windows 把反斜線換成 `/`(`rel2remote`);posix 實檔案案於 Windows 略過(pending).
 - **測試**:`test/api-sync-required-path.test.mjs`、`test/unit-sync-required-path.test.mjs`、`test/api-ftp-size-reply.test.mjs`、`test/api-download-fplocal-nul.test.mjs`、`test/api-download-cb-throw.test.mjs`(子行程夾具 `test/lib/clientDlCbThrow.mjs`)、`test/unit-download-temp-guards.test.mjs`、`test/unit-local-rpath.test.mjs`;951b 新增 `test/api-cb-async-reject.test.mjs`(子行程夾具 `test/lib/clientCbAsync.mjs`;下載、上傳、兩同步入口各兩協定、多種 rejection 形態)、`test/unit-call-user-cb.test.mjs`(單元與接線守門);改動 `test/unit-remote-arg-entries.test.mjs`(期望表;`mkdir` 列期望 `ftpPathDirsReq`/`sftpReq`)、`test/unit-server-name.test.mjs`(落點核對 3 案改驗必填檢查)、`test/api-sftp-conn.test.mjs`(SFTP `cwd` 訊息)、`test/api-ftp-arg-ctl.test.mjs`(非字串之路徑值改釘嚴格拒收;`ls` 仍轉字串).
-- **已知缺口與待辦**:`ls` 之 `fpRemote` 與連線憑證仍依 R-ARG-01 對非字串轉字串一次(與必填路徑之嚴格形不一致,是否也改嚴格待主控依 dspec K3/S1 裁示);`api-sftp-upload-temp` 之「同一實例兩個上傳同時逾時」案於 951b 首輪全套偶發 1 次失敗(第二個上傳以 ssh2 原錯誤「No response from server」reject,而非模組之逾時訊息;單跑 3/3、其後全套 5 次、複製配置 1 次皆通過;該路徑非 951b 所改,是否為既有之負載相依競態未證,另案);FT5、FT12 併第 917 項(`followLink`),FT10、FT11、FT13 併第 920 項,FT8、FT9、FT14～FT17 為 D 類不動;`api-ftp-conn`、`api-sftp-conn`、`api-sftp-download-temp` 等長耗時檔未納入變異檢查之測試選取(以其他受影響檔涵蓋).
+- **已知缺口與待辦**:(`ls` 之參數與連線憑證轉字串、`api-sftp-upload-temp` 偶發失敗、FT5、FT10～FT13 已於後述第 1326 等項處理;偶發失敗之根因為兩個上傳共用連線、事件迴圈負載使兩計時器是否同輪到期不定,屬測試次序相依,非產品缺陷)FT8、FT9、FT14～FT17 為 D 類不動;`api-ftp-conn`、`api-sftp-conn`、`api-sftp-download-temp` 等長耗時檔未納入變異檢查之測試選取(以其他受影響檔涵蓋).
 - **最近一次驗證**:2026-12-06(本機 Windows 11、Node 24.22.1、wsemi 1.9.104,第 951 項):全套 1075 案,1073 通過、2 略過(跨磁碟案;posix 反斜線檔名案),0 失敗;連跑 5 次與複製目錄 1 次皆同,新增 7 檔連跑 20 次皆通過;修前紅 52 案(定稿測試對改前 `src` 鏡像);`mutcheck` 81/81 殺(第 1 輪 78、補案後第 2 輪)、自選接線變異 10/10 殺;eslint 0、`.jsdoc` 實跑(輸出至暫存)無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定漏給 `fdRemote` 被拒、合法同步、下載回調拋錯與 NUL `fpLocal` 皆如預期;外審 1 位(Go 方案 deepseek)5 條中 2 條屬實已改、2 條部分屬實、1 條誤報;尚未發布.
 - **951b 驗證**(2026-12-06,同環境):全套 1109 案,1107 通過、2 略過(同上兩案),0 失敗;連跑 5 次、複製配置(`--parallel`)1 次皆同,最後一版 `src` 凍結後再跑;另有首輪 1 次偶發失敗(見已知缺口);聚焦 6 檔連跑 20 次皆 246/0/0;修前紅 34 案(定稿測試 258 案對改前 `src` 鏡像:`api-sync-required-path`、`unit-sync-required-path`、`api-ftp-arg-ctl`、`api-cb-async-reject`、`unit-call-user-cb` 等);`mutcheck` 先 `--rerun` 上輪輸出 26/26 殺,全跑第 1 輪 81/83(存活 2 為 `callUserCb` 之多餘守衛等價變異,已簡化原式)、定稿 75/75 殺;自選接線變異 15/15 殺;eslint 0.
 
@@ -84,3 +84,15 @@
 - **測試**:`test/api-sync-server-names.test.mjs` 含磁碟相對、僅磁碟代號、UNC 兩種寫法之檔名,以及絕對路徑、反斜線、磁碟相對、UNC 之資料夾名(兩協定).
 - **已知缺口**:Node 22.12.x 之 `ExperimentalWarning` 未實測(本機只有 Node 24);`package.json` 未設 `engines`(舊版 Node 安裝時 npm 仍就該函式庫之 `engines` 發 `EBADENGINE` 警告);下游自有套件之發布檔亦於載入時 `require` 同一函式庫,連動發布後有同樣之 Node 版本要求.Windows 上本機既有檔與遠端檔僅大小寫不同時 `syncToLocal` 會下載覆蓋(帳本〈已知限制〉,改版前既有行為).
 - **最近一次驗證**:2026-12-08(本機 Windows 11、Node 24.22.1、npm 12.1.0):定稿全套 2 次皆 1125 案、1123 通過、2 略過(跨磁碟案;posix 反斜線檔名案)、0 失敗;鏡像根植入缺陷使新增案轉紅;UMD(建置至暫存者,及現有未重建之 `dist/`)以 `require`、`import` 載入並對本機 SFTP 夾具實際上傳下載成功;尚未發布.
+
+## 本機來源含連結、錯誤輸出固定訊息、SFTP 自動重新連線、`ls` 參數與 wsemi 函數(排程第 1326、1146、964、1050、715 項)
+
+- **現況**(尚未發布;相關規則 R-LK-01、R-FS-01、R-FS-02、R-MSG-01、R-MSG-02、R-CN-03～R-CN-05、R-ARG-01～R-ARG-07、R-DL-04、R-TM-02,見 `sgud/rule/rulebook.md`):
+  - **連結**:`fdLocal` 內指向資料夾之連結與懸空連結(含掛載點型)使 `syncToRemote`、`syncToLocal` 整批以固定訊息 reject(不傳輸、不寫出 `fdLocal` 之外);指向檔案之連結照跟隨(`upload` 亦同);本機資料夾建不出時於送出前以固定訊息 reject(`syncToLocal`、`download`).
+  - **錯誤**:伺服器、函式庫與本機檔案系統之錯誤一律為固定訊息之 `Error`(帶 `code` 與 `errOrigin`),單一擁有者 `src/genOpErr.mjs`.
+  - **SFTP 重新連線**:伺服器關閉連線後,下一個操作自動重連並重放工作資料夾(經 `connKeeper`;與 FTP 一致),不必重新 `conn`.
+  - **`ls`**:只收非空之原始字串或不給(`undefined`、`null` 視為 `'.'`);連線憑證給了而非字串即拒.
+  - **wsemi**:`genErr`(FT10)、`genTmpFilePath`(FT11,含檔名清洗;Windows 上含 `<>"|?*`、控制字元之目標檔名於傳輸前 reject,`:` 依舊傳輸後於移動時失敗)、`fsIsFolder` 之 `followLink`(FT12)、`timeTZ2ms`(FT13).1146⑫ 之 `rd.strictPath` 因訊息與現行不同而未改(待裁示).
+- **測試**:`api-local-links`(連結與本機資料夾,輔助 `test/lib/linkTestKit.mjs`)、`api-error-code`、`api-ls-remote-arg`、`api-sftp-conn`(重新連線)、`unit-download-via-temp`(暫存檔名)及既有各檔.
+- **已知缺口**:本機無法建立檔案／資料夾之符號連結(`EPERM`),以 junction 與掛載點型目錄連結代替;非 Windows 之行為(`a\u007f`、`:` 等檔名)只經分支斷言,未於實機跑;下游套件之部分測試仍斷言舊訊息(本套件不改他套件).
+- **最近一次驗證**:2026-12-18(本機 Windows、wsemi 1.9.116):全套 1204 案,1202 通過、2 略過(跨磁碟案;posix 反斜線檔名案)、0 失敗;`api-sftp-conn`、`api-sftp-upload-temp` 各於加壓下連跑 20 次 0 失敗;機械變異抽樣 202(候選 449),存活與逾時 91 列皆已補案、轉殺或證明等價;eslint 0;尚未發布.

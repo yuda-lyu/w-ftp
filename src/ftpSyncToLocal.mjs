@@ -4,9 +4,11 @@ import iseobj from 'wsemi/src/iseobj.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
+import isestr from 'wsemi/src/isestr.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import ftpTreeFilesInLocalAndRemote from './ftpTreeFilesInLocalAndRemote.mjs'
 import callUserCb from './callUserCb.mjs'
 
@@ -43,9 +45,10 @@ async function ftpSyncToLocal(fdRemote, fdLocal, cbProcess, opt = {}) {
         onTrace: get(opt, 'onTrace'),
     }
 
-    //check fdLocal
-    if (!fsIsFolder(fdLocal)) {
-        fsCreateFolder(fdLocal)
+    //check fdLocal, 建不出者及早以固定訊息失敗(先於任何遠端指令, 規則R-FS-02); followLink使指向資料夾之連結照舊由下游判定(其fdLocal為連結者仍拒)
+    //  非字串、空字串者不建, 由下游以既有訊息拒絕
+    if (isestr(fdLocal) && !fsIsFolder(fdLocal)) {
+        chkFsResult(fsCreateFolder(fdLocal, { followLink: true }), 'ftpSyncToLocal: can not create fdLocal')
     }
 
     //optLs, 轉交ftpLs之單次呼叫設定(觀察回調), 列舉階段之逾時與重新連線亦可觀察

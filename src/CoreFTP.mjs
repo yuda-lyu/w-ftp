@@ -18,6 +18,7 @@ import getFileName from 'wsemi/src/getFileName.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
 import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
+import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import Jsftp from 'jsftp'
 import parseMlst from './parseMlst.mjs'
 import { listMs2time, modify2time } from './timeField.mjs'
@@ -30,6 +31,7 @@ import connKeeper from './connKeeper.mjs'
 import chkRemoteArg from './chkRemoteArg.mjs'
 import readConnOpt from './readConnOpt.mjs'
 import callUserCb from './callUserCb.mjs'
+import genOpErr from './genOpErr.mjs'
 
 
 //msgSizeInvalid, SIZE之回覆不是非負整數時記入rsize.err之固定詞彙(不含回覆內容)
@@ -41,6 +43,10 @@ function CoreFTP(opt = {}) {
     //hostname, port, username, password, timeLimit, fdDownloadTemp, 建構設定經wsemi getOptReader讀取(單一擁有者readConnOpt, 規則R-OPT-02、R-OPT-03):
     //  hostname、username、password、fdDownloadTemp為嚴格鍵(無效即拋錯, opt非一般物件拋'invalid opt: must be a readable object'), 訊息為固定詞彙, 不回顯傳入值; port、timeLimit無效時改用預設
     let { hostname, port, username, password, timeLimit, fdDownloadTemp } = readConnOpt(opt, 21)
+
+
+    //toOpErr, 伺服器回應與傳輸錯誤轉為固定訊息與code之Error, 原錯誤(遮罩憑證)置於errOrigin(規則R-MSG-02)
+    let toOpErr = genOpErr({ username, password })
 
 
     //cwds, 使用者以cwd成功切換過之路徑(依序), 重新連線時重放, 使其後相對路徑指向同一資料夾
@@ -108,7 +114,7 @@ function CoreFTP(opt = {}) {
                 link.markDead('CLOSED')
                 if (isfun(callback)) {
                     setImmediate(() => {
-                        callback(new Error('connection closed'))
+                        callback(Object.assign(new Error('connection closed'), { code: 'CLOSED' }))
                     })
                 }
                 return
@@ -165,18 +171,17 @@ function CoreFTP(opt = {}) {
     }
 
 
-    //mapErr, 伺服器之回應沿用原錯誤; 控制連線中斷與數據連線錯誤回固定訊息
+    //mapErr, 控制連線中斷與數據連線錯誤回固定訊息; 其餘(伺服器之回應)轉為固定訊息與code
     function mapErr(err, link, op) {
-        if (isReply(err)) {
-            return err
+        if (!isReply(err)) {
+            if (link.dead) {
+                return connKeeper.msgClosed(op, link.code)
+            }
+            if (isestr(get(err, 'code'))) {
+                return connKeeper.msgFailed(op, connKeeper.codeOfConn(err))
+            }
         }
-        if (link.dead) {
-            return connKeeper.msgClosed(op, link.code)
-        }
-        if (isestr(get(err, 'code'))) {
-            return connKeeper.msgFailed(op, connKeeper.codeOfConn(err))
-        }
-        return err
+        return toOpErr(err, `${op}: the server request failed`)
     }
 
 
@@ -218,7 +223,6 @@ function CoreFTP(opt = {}) {
     //keeper, 控制連線被伺服器關閉(閒置逾時等)或由本套件銷毀(逾時)者, 下一個操作重新連線並重放cwd
     let keeper = connKeeper({
         open: openLink,
-        canReconnect: () => true,
         replay,
         timeLimit,
     })
@@ -242,7 +246,7 @@ function CoreFTP(opt = {}) {
     async function ftpLs(fdRemote = '.', optCall = {}) {
 
         //check
-        fdRemote = chkRemoteArg.ftpPath(fdRemote, 'ftpLs', 'fdRemote')
+        fdRemote = chkRemoteArg.ftpPathOpt(fdRemote, 'ftpLs', 'fdRemote')
 
         //acquire
         let trace = downloadViaTemp.traceOf(optCall)
@@ -335,7 +339,7 @@ function CoreFTP(opt = {}) {
 
         link.client.raw('quit', (err, res) => {
             if (err) {
-                end(pm.reject, isReply(err) ? err : connKeeper.msgClosed('ftpQuit', link.code || 'CLOSED'))
+                end(pm.reject, isReply(err) ? toOpErr(err, 'ftpQuit: the server request failed') : connKeeper.msgClosed('ftpQuit', link.code || 'CLOSED'))
             }
             else {
                 end(pm.resolve, res)
@@ -415,7 +419,7 @@ function CoreFTP(opt = {}) {
                         return Promise.reject(err)
                     }
                     return {
-                        err: err.toString(),
+                        err: get(err, 'errOrigin', err).toString(), //stat之結果照舊帶伺服器原文(文件載明之欄位), 憑證已遮罩
                     }
                 })
         }
@@ -630,9 +634,9 @@ function CoreFTP(opt = {}) {
 
         //舊fpLocal不先刪除, 下載完成並核對後才由暫存檔取代
 
-        //check fdLocal
+        //check fdLocal, 建不出者及早以固定訊息失敗(先於任何連線操作, 規則R-FS-02); followLink使指向資料夾之連結(junction下載夾)照舊可用
         if (!fsIsFolder(fdLocal)) {
-            fsCreateFolder(fdLocal)
+            chkFsResult(fsCreateFolder(fdLocal, { followLink: true }), 'ftpDownload: can not create the folder of fpLocal')
         }
 
         //link, 本次下載固定使用此連線
@@ -813,6 +817,7 @@ function CoreFTP(opt = {}) {
                     })
 
                 })
+                    .catch((e) => Promise.reject(toOpErr(e, 'ftpDownload: transfer failed', ', fpLocal is not changed')))
             },
         })
     }
@@ -851,7 +856,7 @@ function CoreFTP(opt = {}) {
                 }
             })
             unwatch = watchClose(conn, () => {
-                reject(new Error('connection closed'))
+                reject(Object.assign(new Error('connection closed'), { code: 'CLOSED' }))
             })
         })
     }
@@ -952,7 +957,7 @@ function CoreFTP(opt = {}) {
 
             conn.on('data', onReply)
             unwatch = watchClose(conn, () => {
-                finish(new Error('connection closed during transfer')) //如quit、伺服器關閉控制連線或其錯誤
+                finish(Object.assign(new Error('connection closed during transfer'), { code: 'CLOSED' })) //如quit、伺服器關閉控制連線或其錯誤
             })
             setStop(() => {
                 finish(new Error('upload is stopped'))
@@ -1052,6 +1057,11 @@ function CoreFTP(opt = {}) {
             }
         }
 
+        //rejectAs, 建資料夾與傳輸階段之錯誤轉為固定訊息與code
+        let rejectAs = (msg) => (err) => {
+            return Promise.reject(toOpErr(err, msg, ', fpRemote is not changed'))
+        }
+
         return {
             prepare: async (active) => {
                 //若有多層資料夾才逐層mkdir
@@ -1074,6 +1084,7 @@ function CoreFTP(opt = {}) {
                         await cmd('mkd', fd)
                     }
                 })
+                    .catch(rejectAs('ftpUpload: can not create the folder of fpRemote'))
             },
             put: async (fpTemp, active) => {
                 //TYPE I, 使登入流程於傳輸前完成(其回應不混入傳輸之回應監聽)並確保二進位模式
@@ -1111,6 +1122,7 @@ function CoreFTP(opt = {}) {
                         dropConn(l)
                     },
                 })
+                    .catch(rejectAs('ftpUpload: transfer failed'))
             },
             size: async (fp) => {
                 let r = await cmd('size', fp)
@@ -1203,12 +1215,18 @@ function CoreFTP(opt = {}) {
         }
 
         //check
-        if (!fsIsFile(fpLocal)) {
+        if (!fsIsFile(fpLocal, { followLink: true })) { //指向檔案之連結照跟隨取其內容(與同步之上傳一致, 規則R-LK-01)
             return Promise.reject(`ftpUpload: fpLocal is not a file`)
         }
 
-        //statSync
-        let stat = fs.statSync(fpLocal)
+        //statSync, 種類檢查後來源可能已消失, 原生錯誤之訊息帶本機路徑, 不外傳
+        let stat = null
+        try {
+            stat = fs.statSync(fpLocal)
+        }
+        catch (err) {
+            return Promise.reject(toOpErr(err, 'ftpUpload: can not read fpLocal', ', fpRemote is not changed'))
+        }
 
         //fileSize
         let fileSize = get(stat, 'size', 0)

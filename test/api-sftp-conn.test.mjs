@@ -26,6 +26,19 @@ describe('api-sftp-conn', function() {
         w.fsDeleteFolder(fdBase)
     })
 
+    //handshakeRoom, 一個timeLimit須涵蓋多次SSH握手(含等待另一連線完成握手)之步驟, 握手耗時隨機器負載而定、非該步驟要驗之事:
+    //  執行fn期間以TL起算之計時器改為20000毫秒(其餘計時器照常), 完成即還原
+    let handshakeRoom = async (fn) => {
+        let real = global.setTimeout
+        global.setTimeout = (cb, ms, ...args) => real(cb, ms === TL ? 20000 : ms, ...args)
+        try {
+            return await fn()
+        }
+        finally {
+            global.setTimeout = real
+        }
+    }
+
     //connected
     let connected = async (name, { server = {}, client = {} } = {}) => {
         let c = prepareDirs(fdBase, name)
@@ -108,7 +121,8 @@ describe('api-sftp-conn', function() {
 
     describe('伺服器斷線', function() {
 
-        it('閒置中被斷線: 操作以固定訊息reject, 不寫console, 再conn後可用', async function() {
+        //伺服器斷線後, 下一個操作自動重新連線並沿用工作資料夾(與FTP重放cwd同一機制, 規則R-CN-02); dropClients於各連線關閉後resolve, 客戶端此時已得知斷線
+        it('閒置中被斷線: 下一個操作自動重新連線(事件reconnect), 不寫console', async function() {
             let { c, srv, ftp } = await connected('idle-drop')
             put(c.fdSrv, 'a.txt', 'abc')
             await resolved(ftp.isFile('./a.txt'), 'first')
@@ -119,13 +133,12 @@ describe('api-sftp-conn', function() {
             console.error = (...a) => logs.push(a)
             try {
                 await resolved(srv.dropClients(), 'drop')
-                //客戶端處理斷線之時點無事件可等, 以操作結果判定
-                let e = await rejected(ftp.ls('.'), 'ls')
-                assert.strict.deepEqual(e, 'ftpLs: the connection to the server is closed (CLOSED)')
-                assert.strict.deepEqual(await rejected(ftp.isFile('./a.txt'), 'isFile'), 'ftpStat: the connection to the server is closed (CLOSED)')
-                await resolved(ftp.quit(), 'quit')
-                await resolved(ftp.conn(), 'conn')
-                assert.strict.deepEqual(await resolved(ftp.isFile('./a.txt'), 'after'), true)
+                let rec = recorder()
+                assert.strict.deepEqual((await resolved(ftp.ls('.', { onTrace: rec.onTrace }), 'ls')).map((v) => v.name), ['a.txt'])
+                assert.strict.deepEqual(rec.evs, [{ type: 'reconnect', ok: true }])
+                await resolved(srv.dropClients(), 'drop2')
+                assert.strict.deepEqual(await resolved(ftp.isFile('./a.txt'), 'isFile'), true)
+                assert.strict.deepEqual(srv.nAccept(), 3)
             }
             finally {
                 console.log = logOrig
@@ -134,16 +147,108 @@ describe('api-sftp-conn', function() {
             assert.strict.deepEqual(logs.length, 0)
         })
 
-        it('閒置中被斷線後上傳: 沿用上傳流程之失敗處置(reject且舊目標不動), 其後實例可用', async function() {
+        it('閒置中被斷線後上傳: 重新連線後上傳成功', async function() {
             let { c, srv, ftp } = await connected('idle-upload')
             put(c.fdSrv, 't.txt', 'OLD')
             await resolved(ftp.isFile('./t.txt'), 'first')
             await resolved(srv.dropClients(), 'drop')
             fs.writeFileSync(`${c.fdLocal}/f.txt`, 'NEW')
-            await rejected(ftp.upload(`${c.fdLocal}/f.txt`, './t.txt'), 'upload')
-            assert.strict.deepEqual(fs.readFileSync(`${c.fdSrv}/t.txt`, 'utf8'), 'OLD')
-            assert.strict.deepEqual(await resolved(ftp.upload(`${c.fdLocal}/f.txt`, './t.txt'), 'upload2'), 'ok')
+            let rec = recorder()
+            assert.strict.deepEqual(await resolved(ftp.upload(`${c.fdLocal}/f.txt`, './t.txt', null, { onTrace: rec.onTrace }), 'upload'), 'ok')
+            assert.strict.deepEqual(rec.evs[0], { type: 'reconnect', ok: true })
             assert.strict.deepEqual(fs.readFileSync(`${c.fdSrv}/t.txt`, 'utf8'), 'NEW')
+        })
+
+        it('曾cwd: 重新連線後沿用工作資料夾, 上傳、下載、列舉、查詢、建資料夾、同步與pwd仍以該資料夾為準, 登入資料夾不被寫入', async function() {
+            let { c, srv, ftp } = await connected('replay', { server: { home: '/home/u1' } })
+            put(c.fdSrv, 'home/u1/sub/in.txt', 'in-sub')
+            await resolved(ftp.cwd('sub'), 'cwd')
+
+            await resolved(srv.dropClients(), 'drop1')
+            fs.writeFileSync(`${c.fdLocal}/up.bin`, 'UP')
+            assert.strict.deepEqual(await resolved(ftp.upload(`${c.fdLocal}/up.bin`, './up.bin'), 'upload'), 'ok')
+
+            await resolved(srv.dropClients(), 'drop2')
+            assert.strict.deepEqual(await resolved(ftp.download('./in.txt', `${c.fdLocal}/in.txt`), 'download'), 'ok')
+            assert.strict.deepEqual(fs.readFileSync(`${c.fdLocal}/in.txt`, 'utf8'), 'in-sub')
+
+            await resolved(srv.dropClients(), 'drop3')
+            assert.strict.deepEqual((await resolved(ftp.ls('.'), 'ls')).map((v) => v.name).sort(), ['in.txt', 'up.bin'])
+
+            await resolved(srv.dropClients(), 'drop4')
+            assert.strict.deepEqual(await resolved(ftp.isFile('./in.txt'), 'isFile'), true)
+
+            await resolved(srv.dropClients(), 'drop5')
+            await resolved(ftp.mkdir('./m1/f'), 'mkdir')
+
+            await resolved(srv.dropClients(), 'drop6')
+            assert.strict.deepEqual(await resolved(ftp.pwd(), 'pwd'), '/home/u1/sub')
+
+            await resolved(srv.dropClients(), 'drop7')
+            put(c.fdLocal, 'tree/s.txt', 'synced')
+            fs.mkdirSync(`${c.fdSrv}/home/u1/sub/dst`) //syncToRemote之遠端資料夾須已存在(原版行為)
+            await resolved(ftp.syncToRemote(`${c.fdLocal}/tree`, './dst', null), 'syncToRemote')
+
+            assert.strict.deepEqual(tree(`${c.fdSrv}/home/u1`), ['sub/', 'sub/dst/', 'sub/dst/s.txt', 'sub/in.txt', 'sub/m1/', 'sub/up.bin'])
+            assert.strict.deepEqual(srv.nAccept(), 8)
+        })
+
+        //restoreMsg, 重新連線後工作資料夾無法沿用之固定訊息(須再conn, 與FTP重放cwd失敗同一訊息)
+        let restoreMsg = (op, code) => `${op}: can not restore the working directory after reconnecting (${code}), please use 'conn' to construct FTP`
+
+        it('重新連線後工作資料夾已不存在或已非資料夾: reject固定訊息, 不寫到他處; 其後須重新conn', async function() {
+            for (let [name, broke, code] of [
+                ['gone', (fd) => fs.rmdirSync(fd), 'ENOENT'],
+                ['file', (fd) => {
+                    fs.rmdirSync(fd)
+                    fs.writeFileSync(fd, 'x')
+                }, 'ENOTDIR'],
+            ]) {
+                let { c, srv, ftp } = await connected(`replay-fail-${name}`)
+                fs.mkdirSync(`${c.fdSrv}/sub`)
+                await resolved(ftp.cwd('sub'), 'cwd')
+                await resolved(srv.dropClients(), 'drop')
+                broke(`${c.fdSrv}/sub`)
+                let before = tree(c.fdSrv)
+                fs.writeFileSync(`${c.fdLocal}/f.txt`, 'x')
+                let rec = recorder()
+                let e = await rejected(ftp.upload(`${c.fdLocal}/f.txt`, './f.txt', null, { onTrace: rec.onTrace }), 'upload')
+                assert.strict.deepEqual(e, restoreMsg('ftpUpload', code), name)
+                assert.strict.deepEqual(rec.evs, [{ type: 'reconnect', ok: false }])
+                assert.strict.deepEqual(await rejected(ftp.upload(`${c.fdLocal}/f.txt`, './f.txt'), '再次'), notInit)
+                assert.strict.deepEqual(tree(c.fdSrv), before, '不得寫入任何位置')
+                assert.strict.deepEqual(srv.ops, [])
+                await resolved(ftp.conn(), 'conn')
+                assert.strict.deepEqual(await resolved(ftp.upload(`${c.fdLocal}/f.txt`, './f.txt'), '重連後'), 'ok')
+                assert.ok(fs.existsSync(`${c.fdSrv}/f.txt`), 'conn重設工作資料夾')
+            }
+        })
+
+        it('重新連線後查詢工作資料夾停滯: 依timeLimit以固定訊息reject並關閉該連線, 其後須重新conn', async function() {
+            let st = stall()
+            st.on = false
+            let { c, srv, ftp } = await connected('replay-stall', { server: { hooks: { STAT: st.hook } } })
+            fs.mkdirSync(`${c.fdSrv}/sub`)
+            await resolved(ftp.cwd('sub'), 'cwd')
+            await resolved(srv.dropClients(), 'drop')
+            st.on = true
+            await check(srv, ftp.ls('.'), restoreMsg('ftpLs', 'TIMEOUT'), 'ls')
+            assert.strict.deepEqual(await rejected(ftp.ls('.'), 'ls2'), notInit)
+        })
+
+        it('重新連線時連不上: reject固定訊息; 伺服器恢復後下一個操作沿用工作資料夾', async function() {
+            let { c, srv, ftp } = await connected('reconnect-refused')
+            put(c.fdSrv, 'sub/a.txt', 'abc')
+            await resolved(ftp.cwd('sub'), 'cwd')
+            await resolved(srv.dropClients(), 'drop')
+            let port = srv.port
+            await srv.close()
+            let rec = recorder()
+            assert.strict.deepEqual(await rejected(ftp.download('./a.txt', `${c.fdLocal}/a.txt`, null, { onTrace: rec.onTrace }), 'down', 15000), 'ftpDownload: can not reconnect to the server (ECONNREFUSED)')
+            assert.strict.deepEqual(rec.evs, [{ type: 'reconnect', ok: false }])
+            await h.sftpServer({ fdRoot: c.fdSrv, port })
+            assert.strict.deepEqual(await resolved(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'down2'), 'ok')
+            assert.strict.deepEqual(fs.readFileSync(`${c.fdLocal}/a.txt`, 'utf8'), 'abc')
         })
 
         it('下載各階段間被斷線(模擬於暫存區清理之I/O期間): reject固定訊息, 本機舊檔不動', async function() {
@@ -163,11 +268,31 @@ describe('api-sftp-conn', function() {
                 mock.restoreAll()
             }
             assert.strict.deepEqual(fs.readFileSync(`${c.fdLocal}/a.txt`, 'utf8'), 'OLD')
+            assert.strict.deepEqual(await resolved(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'download2'), 'ok') //其後自動重新連線
+            assert.strict.deepEqual(fs.readFileSync(`${c.fdLocal}/a.txt`, 'utf8'), 'abc')
         })
 
-        it('ls進行中被斷線: reject固定訊息, 不等timeLimit', async function() {
-            let { ftp } = await connected('drop-ls', { client: { timeLimit: 60000 }, server: { hooks: { OPENDIR: ({ client }) => client.end() } } })
+        it('ls進行中被斷線: reject固定訊息, 不等timeLimit, 不以他連線重送; 下一個操作重新連線', async function() {
+            let n = 0
+            let hooks = {
+                OPENDIR: ({ client, respond }) => {
+                    if (n++ === 0) {
+                        client.end()
+                        return
+                    }
+                    respond()
+                },
+            }
+            let { c, srv, ftp } = await connected('drop-ls', {
+                client: { timeLimit: 60000 },
+                server: { hooks },
+            })
+            put(c.fdSrv, 'a.txt', 'abc')
             assert.strict.deepEqual(await rejected(ftp.ls('.'), 'ls'), 'ftpLs: the connection to the server is closed (CLOSED)')
+            assert.strict.deepEqual(srv.nAccept(), 1)
+            await resolved(srv.waitClients(0), '斷線之連線須關閉')
+            assert.strict.deepEqual((await resolved(ftp.ls('.'), 'ls2')).map((v) => v.name), ['a.txt'])
+            assert.strict.deepEqual(srv.nAccept(), 2)
         })
 
     })
@@ -233,26 +358,27 @@ describe('api-sftp-conn', function() {
             put(c.fdSrv, 'a.txt', 'abc')
             await check(srv, ftp.ls('.'), `ftpLs timeout[${TL}]`, 'ls')
             st.on = false
-            let p = resolved(ftp.ls('.'), 'ls2') //重新連線(第2條), 認證停滯
-            await sg2.wait()
-            let q = resolved(ftp.conn(), 'conn2') //另行conn(第3條), 認證停滯
-            await sg3.wait()
-            g2.open()
-            await new Promise((resolve) => setImmediate(resolve))
-            g3.open()
-            assert.strict.deepEqual(await q, 'ok')
-            assert.strict.deepEqual((await p).map((v) => v.name), ['a.txt'])
+            //重新連線與conn2之握手彼此交錯: ls2之重新連線計時涵蓋conn2之握手, conn2之計時涵蓋其本身之握手, 二者皆給足握手時間
+            await handshakeRoom(async () => {
+                let p = resolved(ftp.ls('.'), 'ls2') //重新連線(第2條), 認證停滯
+                await sg2.wait()
+                let q = resolved(ftp.conn(), 'conn2') //另行conn(第3條), 認證停滯
+                await sg3.wait()
+                g2.open()
+                await new Promise((resolve) => setImmediate(resolve))
+                g3.open()
+                assert.strict.deepEqual(await q, 'ok')
+                assert.strict.deepEqual((await p).map((v) => v.name), ['a.txt'])
+            })
             assert.strict.deepEqual(await resolved(ftp.isFile('./a.txt'), 'after'), true)
         })
 
-        it('伺服器斷線後上傳至資料夾內: 以固定訊息reject, 其後實例可用', async function() {
+        it('伺服器斷線後上傳至資料夾內: 重新連線後建立資料夾並上傳', async function() {
             let { c, srv, ftp } = await connected('idle-upload-dir')
             await resolved(ftp.isFolder('.'), 'first')
             await resolved(srv.dropClients(), 'drop')
-            await rejected(ftp.isFile('./x'), '先使客戶端得知斷線')
             fs.writeFileSync(`${c.fdLocal}/f.txt`, 'NEW')
-            assert.strict.deepEqual(await rejected(ftp.upload(`${c.fdLocal}/f.txt`, './d/t.txt'), 'upload'), 'ftpUpload: the connection to the server is closed (CLOSED)')
-            assert.strict.deepEqual(await resolved(ftp.upload(`${c.fdLocal}/f.txt`, './d/t.txt'), 'upload2'), 'ok')
+            assert.strict.deepEqual(await resolved(ftp.upload(`${c.fdLocal}/f.txt`, './d/t.txt'), 'upload'), 'ok')
             assert.strict.deepEqual(fs.readFileSync(`${c.fdSrv}/d/t.txt`, 'utf8'), 'NEW')
         })
 
@@ -497,7 +623,7 @@ describe('api-sftp-conn', function() {
             prep(c)
             await resolved(ftp.cwd('sub'), 'cwd')
             for (let bad of ['nope', 'in.txt']) {
-                assert.strict.deepEqual(await rejected(ftp.cwd(bad), bad), 'ftpCwd: can not change the working directory, fpRemote is not a folder')
+                assert.strict.deepEqual(await rejected(ftp.cwd(bad), bad), 'ftpCwd: invalid fpRemote: must be an existing folder')
             }
             assert.strict.deepEqual(await resolved(ftp.pwd(), 'pwd'), '/home/u1/sub')
         })

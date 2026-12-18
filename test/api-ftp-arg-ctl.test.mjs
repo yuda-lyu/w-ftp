@@ -348,13 +348,13 @@ describe('api-ftp-arg-ctl', function() {
         //msgReq, 必填路徑之非字串(含未給、空字串)被拒之固定訊息(規則R-ARG-07, 排程第951項續輪: 必填之路徑須為非空原始字串, FTP亦不再轉字串)
         let msgReq = (op, name = 'fpRemote') => `${op}: invalid ${name}: must be a non-empty string`
 
-        //非必填之ls(預設'.')之非字串值仍依R-ARG-01轉字串一次、經jsftp字串串接送出, 依轉換後之字串檢查; 必填之入口(stat、isFile、isFolder、cwd、syncToLocal、syncToRemote、mkdir)非字串一律拒收
+        //非必填之ls(預設'.')未給(undefined、null)取預設, 給了須為非空之原始字串(規則R-ARG-01); 必填之入口(stat、isFile、isFolder、cwd、syncToLocal、syncToRemote、mkdir)同樣拒收非字串
         let values = [
             ['陣列', () => [`x\r\n${VIC}`]],
             ['具toString之物件', () => ({ toString: () => `x\r\n${VIC}` })],
         ]
         let opsNs = [
-            ['ls', (f, v) => f.ls(v), msg('ftpLs', 'fdRemote')],
+            ['ls', (f, v) => f.ls(v), msgReq('ftpLs', 'fdRemote')],
             ['stat', (f, v) => f.stat(v), msgReq('ftpStat')],
             ['isFile', (f, v) => f.isFile(v), msgReq('ftpStat')],
             ['cwd', (f, v) => f.cwd(v), msgReq('ftpCwd')],
@@ -363,7 +363,7 @@ describe('api-ftp-arg-ctl', function() {
         ]
 
         values.forEach(([label, gen], i) => {
-            it(`${label}含控制字元: ls轉字串後以固定訊息reject(R-ARG-01), 必填之入口因非字串而拒收; 皆不送出`, async function() {
+            it(`${label}含控制字元: 各入口因非字串而以固定訊息reject(ls依R-ARG-01, 必填依R-ARG-07), 皆不送出`, async function() {
                 let { c, srv, ftp } = await connected(`ns${i}`)
                 let rs = []
                 for (let [name, call] of opsNs) {
@@ -377,11 +377,13 @@ describe('api-ftp-arg-ctl', function() {
             })
         })
 
-        it('無法轉為字串者(Symbol、toString拋錯)以固定訊息reject且不送出', async function() {
+        it('無法轉為字串者(Symbol、toString拋錯)以固定訊息reject且不送出, 不嘗試轉字串', async function() {
             let { srv, ftp } = await connected('nsbad')
             let n = srv.cmds.length
+            let k = 0
             let vs = [Symbol('x'), {
                 toString: () => {
+                    k++
                     throw new Error('boom')
                 },
             }]
@@ -390,32 +392,30 @@ describe('api-ftp-arg-ctl', function() {
                 rs.push(outcomeOf(await settleWithin(Promise.resolve().then(() => ftp.ls(v)), 6000)))
             }
             await settleWithin(ftp.pwd(), 4000)
-            assert.strict.deepEqual(rs, ['ftpLs: invalid fdRemote: must be a string', 'ftpLs: invalid fdRemote: must be a string'])
+            assert.strict.deepEqual(rs, [msgReq('ftpLs', 'fdRemote'), msgReq('ftpLs', 'fdRemote')])
+            assert.strict.deepEqual(k, 0)
             assert.strict.deepEqual(srv.cmds.slice(n), ['pwd'])
         })
 
-        it('toString每次回傳不同值者: ls送出者即檢查過之值(轉字串一次); 必填之cwd、stat因非字串而拒收, toString一次都不呼叫', async function() {
+        it('toString每次回傳不同值者: ls、cwd、stat因非字串而拒收, toString一次都不呼叫(檢查之值即使用之值)', async function() {
             let { c, srv, ftp } = await connected('toctou')
             let rs = []
             let ks = {}
-            for (let [name, call, strict] of [['ls', (v) => ftp.ls(v), false], ['cwd', (v) => ftp.cwd(v), true], ['stat', (v) => ftp.stat(v), true]]) {
+            for (let [name, call] of [['ls', (v) => ftp.ls(v)], ['cwd', (v) => ftp.cwd(v)], ['stat', (v) => ftp.stat(v)]]) {
                 let k = 0
                 let v = { toString: () => (k++ === 0 ? 'sub' : `x\r\n${VIC}`) }
                 let n = srv.cmds.length
                 let r = await settleWithin(Promise.resolve().then(() => call(v)), 6000)
                 await settleWithin(ftp.pwd(), 4000)
                 ks[name] = k
-                rs.push({ name, outcome: strict ? outcomeOf(r) : 'ok', injected: srv.cmds.slice(n).filter((s) => s.startsWith('DELE')) })
-                if (!strict) {
-                    assert.strict.deepEqual(r.ok, true, name)
-                }
+                rs.push({ name, outcome: outcomeOf(r), injected: srv.cmds.slice(n).filter((s) => s.startsWith('DELE')) })
             }
             assert.strict.deepEqual(rs, [
-                { name: 'ls', outcome: 'ok', injected: [] },
+                { name: 'ls', outcome: msgReq('ftpLs', 'fdRemote'), injected: [] },
                 { name: 'cwd', outcome: msgReq('ftpCwd'), injected: [] },
                 { name: 'stat', outcome: msgReq('ftpStat'), injected: [] },
             ])
-            assert.strict.deepEqual(ks, { ls: 1, cwd: 0, stat: 0 })
+            assert.strict.deepEqual(ks, { ls: 0, cwd: 0, stat: 0 })
             assert.strict.deepEqual(fs.existsSync(`${c.fdSrv}/victim.txt`), true)
         })
 
@@ -459,14 +459,17 @@ describe('api-ftp-arg-ctl', function() {
             assert.strict.deepEqual(srv.cmds.slice(n), ['pwd'])
         })
 
-        it('必填之cwd收數字拒收, 非必填之ls仍照原行為(未給取預設, 非字串轉字串一次後送出)', async function() {
+        it('必填之cwd與非必填之ls收數字皆拒收; ls未給與null取預設「.」, 非空字串照送', async function() {
             let { srv, ftp } = await connected('nsok')
             let n = srv.cmds.length
             let e = await settleWithin(Promise.resolve().then(() => ftp.cwd(2024)), 6000)
             assert.strict.deepEqual(outcomeOf(e), msgReq('ftpCwd'))
+            let l = await settleWithin(Promise.resolve().then(() => ftp.ls(2024)), 6000)
+            assert.strict.deepEqual(outcomeOf(l), msgReq('ftpLs', 'fdRemote'))
             await resolved(ftp.ls(), 'ls()')
-            await resolved(ftp.ls(2024), 'ls(2024)')
-            assert.strict.deepEqual(srv.cmds.slice(n), ['stat .', 'stat 2024'])
+            await resolved(ftp.ls(null), 'ls(null)')
+            await resolved(ftp.ls('2024'), 'ls(\'2024\')')
+            assert.strict.deepEqual(srv.cmds.slice(n), ['stat .', 'stat .', 'stat 2024'])
         })
 
     })

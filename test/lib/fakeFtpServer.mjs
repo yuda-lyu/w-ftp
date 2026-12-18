@@ -27,7 +27,7 @@ import path from 'path'
  * @param {Function} [opt.hooks.SIZE] 輸入SIZE攔截函數，收到{ reply, size }：reply(text)回應控制連線一行，size為實際大小；供模擬SIZE指令失敗(如550)之伺服器
  * @param {Function} [opt.hooks.RETR] 輸入RETR攔截函數(可為async)，收到{ data, reply, waitDs, closeDsrv }：data為檔案內容Buffer，reply(text)回應控制連線一行，waitDs()等待數據連線，closeDsrv()關閉數據伺服器；供模擬傳一半即正常關閉、停滯、425等情境
  * @param {Function} [opt.hooks.STOR] 輸入STOR攔截函數(可為async)，收到{ path, fp, reply, waitDs, closeDsrv, store, destroy }：fp為實體路徑，store()依原版接收並寫入，destroy()銷毀控制連線；供模擬停滯、只收部分、426、552等情境
- * @param {Function} [opt.hooks.CMD] 輸入任一指令(登入指令除外)之攔截函數，收到{ cmd, arg, reply, next, destroy }；回傳true代表已接手(不再依原版處理，可延後呼叫next()依原版處理、或不呼叫模擬停滯)
+ * @param {Function} [opt.hooks.CMD] 輸入任一指令(登入指令除外)之攔截函數，收到{ cmd, arg, reply, next, destroy, reset }（reset以RST重置控制連線）；回傳true代表已接手(不再依原版處理，可延後呼叫next()依原版處理、或不呼叫模擬停滯)
  * @param {Boolean} [opt.renameOverwrite=true] 輸入RNTO於目標已存在時是否覆蓋布林值，false比照拒絕覆蓋之伺服器回553，預設true
  * @param {Function} [opt.hooks.RESOLVE] 輸入客戶端路徑解析函數，收到客戶端路徑字串，回傳字串即以該實體路徑取代原版解析(供模擬回報任意名稱之伺服器仍能供應其內容)，回傳非字串照原版
  * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、指令紀錄陣列cmds、目前控制連線數函數nControl、累計控制連線數函數nAccept、
@@ -199,6 +199,7 @@ let fakeFtpServer = async (opt = {}) => {
                 reply: (text) => socket.write(`${text}\r\n`),
                 next: () => handleCmdDefault(socket, state, cmd, arg),
                 destroy: () => socket.destroy(),
+                reset: () => socket.resetAndDestroy(),
             })
             if (taken === true) {
                 return

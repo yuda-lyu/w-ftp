@@ -13,8 +13,50 @@ import strdelleft from 'wsemi/src/strdelleft.mjs'
 import fsTreeFolder from 'wsemi/src/fsTreeFolder.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import isPathInside from 'wsemi/src/isPathInside.mjs'
+import genErr from 'wsemi/src/genErr.mjs'
 import ftpTreeFolder from './ftpTreeFolder.mjs'
 import chkServerName from './chkServerName.mjs'
+
+
+//msgLink, fdLocal內有指向資料夾之連結或懸空連結時之固定訊息(不帶路徑, 規則R-LK-01)
+let msgLink = (op) => `${op}: invalid fdLocal: must not contain a link to a folder or a broken link`
+
+
+//isLinkEntry, 項目於其上層資料夾之列舉是否標為連結(junction、目錄符號連結、掛載點型目錄連結、檔案符號連結、懸空者皆是);
+//  stat取不到之項目以此辨識懸空連結: 指向處不存在之掛載點型目錄連結其lstat回ENOENT, 只能由列舉辨識
+function isLinkEntry(p) {
+    try {
+        let name = path.basename(p)
+        return fs.readdirSync(path.dirname(p), { withFileTypes: true }).some((d) => d.name === name && d.isSymbolicLink())
+    }
+    catch (err) {
+        return false //上層資料夾亦已取不到
+    }
+}
+
+
+//readLocalFiles, 列舉結果中之檔案項目補上大小(跟進檔案連結, 傳其內容);
+//  fsTreeFolder以statSync判種類且不走入目錄連結: 指向資料夾之連結列為資料夾項而其內容靜默漏掉, 懸空連結列為檔案項;
+//  兩者(及實際位於他處而不走入之資料夾)整批拒絕, 先於任何遠端指令與傳輸(dspec輸入參數之檢測機制〈〇之一〉1預設拒絕)
+function readLocalFiles(items, op) {
+    if (items.some((v) => v.isFolder && !fsIsFolder(v.path))) {
+        throw msgLink(op)
+    }
+    return map(filter(items, (v) => !v.isFolder), (v) => {
+        let stat = null
+        try {
+            stat = fs.statSync(v.path)
+        }
+        catch (err) {
+            if (isLinkEntry(v.path)) {
+                throw msgLink(op)
+            }
+            throw genErr(get(err, 'code', 'UNKNOWN'), `${op}: can not read a file in fdLocal`) //原生錯誤之訊息帶路徑, 不外傳
+        }
+        v.size = get(stat, 'size', 0)
+        return v
+    })
+}
 
 
 //rel2remote, 本機相對路徑(以平台之分隔字元分隔)轉為遠端路徑(以'/'分隔): 只在分隔字元為反斜線(Windows)時把反斜線換成'/';
@@ -77,13 +119,8 @@ async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
     let optLocal = levelLimit === null ? {} : { levelLimit }
 
     //fsLocal
-    let fsLocal = fsTreeFolder(fdLocal, optLocal)
-    fsLocal = filter(fsLocal, (v) => {
-        return !v.isFolder
-    })
+    let fsLocal = readLocalFiles(fsTreeFolder(fdLocal, optLocal), op)
     fsLocal = map(fsLocal, (v) => {
-        let stat = fs.statSync(v.path)
-        v.size = get(stat, 'size', 0)
         v.rpath = cvrp(v.path)
         return v
     })

@@ -140,7 +140,8 @@ describe('api-error-echo', function() {
             })
 
             it('syncToLocal之fdLocal無法成為資料夾(既為檔案): 不回顯路徑', async function() {
-                assert.strict.deepEqual(await outcome(() => ftp.syncToLocal('.', `${c.fdLocal}/up.bin`)), 'ftpSyncToLocal: fdLocal is not a folder')
+                //規格(規則R-FS-02): 本機資料夾建不出者及早以固定訊息失敗(原於其後以'fdLocal is not a folder'呈現)
+                assert.strict.deepEqual(await outcome(() => ftp.syncToLocal('.', `${c.fdLocal}/up.bin`)), 'Error: ftpSyncToLocal: can not create fdLocal')
             })
 
         })

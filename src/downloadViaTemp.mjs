@@ -11,13 +11,13 @@ import pmRetry from 'wsemi/src/pmRetry.mjs'
 import getTrace from 'wsemi/src/getTrace.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
+import genErr from 'wsemi/src/genErr.mjs'
+import genTmpFilePath from 'wsemi/src/genTmpFilePath.mjs'
+import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 
 
 //fdTempDefault, 下載暫存區之預設資料夾(相對於建構WFtp時之cwd)
 let fdTempDefault = './_wftpDownloadTemp'
-
-//nReserve, 保留暫存檔名之嘗試次數, 同名檔已存在(EEXIST)時換名重試
-let nReserve = 5
 
 //nRename, msRename, 改名遇占用(Windows防毒掃描等)之有界重試: 最多嘗試nRename次, 第i次失敗後等待msRename*i毫秒(共約2秒, 比照wsemi fsDownloadFileVerify之改名重試)
 let nRename = 5
@@ -25,6 +25,13 @@ let msRename = 200
 
 //nStemBytes, 暫存檔名取自目標檔名之基底最多位元組數(UTF-8), 超過者以碼點為單位截短, 使加上.<行程id>.<隨機碼>.part後不超出檔名長度上限(多數檔案系統為255位元組)
 let nStemBytes = 150
+
+//reBadInPrefix, wsemi genTmpFilePath之prefix不收之字元(含者整個前綴丟棄, 暫存檔名即不含點而清理認不出殘留), 暫存檔名基底中之此類字元改為'_'
+let reBadInPrefix = /[/\\<>:"|?*\u0000-\u001f\u007f]/g // eslint-disable-line no-control-regex
+
+//reBadInWinName, Windows之檔名不可含之字元: 目標建不出, 依舊於傳輸前失敗
+//  ':'不列入: 依舊傳輸後於移至目標時以EINVAL失敗; 暫存檔名已將':'改為'_', 不會以資料流語法建出主檔殘留
+let reBadInWinName = /[<>"|?*\u0000-\u001f]/ // eslint-disable-line no-control-regex
 
 //msTimerMax, setTimeout可接受之最大毫秒(超過者Node會當作1毫秒而立即觸發), timeLimit超過時以此為上限(約24.8天)
 let msTimerMax = 2147483647
@@ -38,8 +45,8 @@ let msStale = 24 * 60 * 60 * 1000
 //msSweepGap, 同一行程對同一暫存區之殘留清理最短間隔(毫秒), 避免每次下載皆列舉暫存區
 let msSweepGap = 60 * 60 * 1000
 
-//reTemp, 本套件暫存檔名格式: <目標檔名>.<行程id>.<8碼隨機碼>.part
-let reTemp = /^.+\.(\d+)\.[0-9A-Za-z]{8}\.part$/
+//reTemp, 本套件暫存檔名格式: <目標檔名>.<行程id>.<8碼隨機碼>.part, 目標檔名可含U+2028等行分隔字元('.'不匹配之)
+let reTemp = /^[\s\S]+\.(\d+)\.[0-9A-Za-z]{8}\.part$/
 
 //sweepAt, 各暫存區(絕對路徑)最近一次殘留清理時刻(毫秒)
 let sweepAt = new Map()
@@ -147,50 +154,29 @@ function syncOptOf(opt, op = null) {
 }
 
 
-//tempStem, 取暫存檔名之基底(目標檔名): 不超過nStemBytes位元組者原樣使用, 否則以碼點為單位截短
-function tempStem(name) {
-    if (Buffer.byteLength(name, 'utf8') <= nStemBytes) {
+//tempStem, 取暫存檔名之基底(目標檔名): 不超過max位元組者原樣使用, 否則以碼點為單位截短
+function tempStem(name, max = nStemBytes) {
+    if (Buffer.byteLength(name, 'utf8') <= max) {
         return name
     }
     let cs = Array.from(name)
-    while (cs.length > 1 && Buffer.byteLength(cs.join(''), 'utf8') > nStemBytes) {
+    while (cs.length > 1 && Buffer.byteLength(cs.join(''), 'utf8') > max) {
         cs.pop()
     }
     return cs.join('')
 }
 
 
-//isDir, 路徑是否為既有資料夾(不存在或無法判定回false)
-function isDir(fp) {
-    try {
-        return fs.statSync(fp).isDirectory()
-    }
-    catch (err) {
-        return false
-    }
-}
-
-
-//reserveTemp, 於fdTemp以排他方式(wx)建立本次專用之暫存檔, 檔名含行程id與隨機碼, 同一暫存區由多個實例或多個行程共用、或遠端檔名相同時皆不相撞
+//reserveTemp, 於fdTemp以排他方式(wx)建立本次專用之暫存檔(wsemi genTmpFilePath之reserve: 同名EEXIST換名重試至多5次), 檔名為<基底>.<行程id>.<隨機碼>.part, 同一暫存區由多個實例或多個行程共用、或遠端檔名相同時皆不相撞
+//  基底先換掉prefix不收之字元、再截短至nStemBytes-1位元組(wsemi另把prefix截至150位元組, 末之'.'不得被截掉)
 function reserveTemp(fdTemp, fpLocal) {
     fs.mkdirSync(fdTemp, { recursive: true })
-    let name = tempStem(path.basename(fpLocal))
-    let errLast = null
-    for (let i = 0; i < nReserve; i++) {
-        let fp = path.join(fdTemp, `${name}.${process.pid}.${genID(8)}.part`)
-        try {
-            let fd = fs.openSync(fp, 'wx')
-            fs.closeSync(fd)
-            return fp
-        }
-        catch (err) {
-            errLast = err
-            if (codeOf(err) !== 'EEXIST') {
-                break
-            }
-        }
+    let name = path.basename(fpLocal)
+    if (path.sep === '\\' && reBadInWinName.test(name)) {
+        throw genErr('ENOENT', 'fpLocal is not a valid file name') //錯誤碼同原以此名開檔之結果
     }
-    throw errLast
+    let stem = tempStem(name.replace(reBadInPrefix, '_'), nStemBytes - 1)
+    return genTmpFilePath('part', { fd: fdTemp, prefix: `${stem}.`, reserve: true })
 }
 
 
@@ -276,10 +262,11 @@ async function renameRetry(fpFrom, fpTo, trace) {
 //    任一步失敗即刪除該暫存名並拋錯, 舊檔不動; 暫存區之檔由呼叫端刪除
 //  fpLocal為資料夾時直接拋EISDIR, 不重試
 async function moveToTarget(fpTemp, fpLocal, trace) {
-    if (isDir(fpLocal)) {
-        let err = new Error('fpLocal is a directory')
-        err.code = 'EISDIR'
-        throw err
+    if (fsIsFolder(fpLocal, { followLink: true })) {
+        throw genErr('EISDIR', 'fpLocal is a directory')
+    }
+    if (path.sep === '\\' && path.basename(fpLocal).indexOf(':') >= 0) { //Windows之檔名不可含':', 不交給rename(其回報ENOENT, 依舊回報EINVAL)
+        throw genErr('EINVAL', 'fpLocal is not a valid file name')
     }
     try {
         await renameRetry(fpTemp, fpLocal, trace)
@@ -391,7 +378,7 @@ async function downloadViaTemp(o) {
     let fpLocalAbs = path.resolve(fpLocal)
 
     //check, fpLocal為既有資料夾者不可能移入, 傳輸前即失敗(省去整檔傳輸)
-    if (isDir(fpLocalAbs)) {
+    if (fsIsFolder(fpLocalAbs, { followLink: true })) {
         pm.reject(`ftpDownload: fpLocal is a directory, fpLocal is not changed`)
         return pm
     }

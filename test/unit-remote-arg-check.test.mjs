@@ -176,6 +176,44 @@ describe('unit-remote-arg-check', function() {
 
     })
 
+    //ls之非必填路徑: 未給(undefined、null)取預設'.', 給了須為非空之原始字串(dspec S1), 其後沿用各協定之字元檢查
+    describe('ftpPathOpt與sftpOpt', function() {
+
+        let msgReq = 'op: invalid p: must be a non-empty string'
+
+        it('undefined與null取預設「.」, 非空字串原樣回傳', function() {
+            for (let fn of [chkRemoteArg.ftpPathOpt, chkRemoteArg.sftpOpt]) {
+                assert.strict.deepEqual([undefined, null, 'a/b'].map((v) => fn(v, 'op', 'p')), ['.', '.', 'a/b'])
+            }
+        })
+
+        it('空字串與非字串(數字、布林、陣列、物件、包裝字串、符號)拋固定訊息, 不轉字串', function() {
+            let k = 0
+            let obj = {
+                toString: () => {
+                    k++
+                    return 'a'
+                },
+            }
+            // eslint-disable-next-line no-new-wrappers
+            let vs = ['', 0, 2024, false, ['a'], {}, obj, new String('a'), Symbol('s')]
+            for (let fn of [chkRemoteArg.ftpPathOpt, chkRemoteArg.sftpOpt]) {
+                for (let v of vs) {
+                    assert.ok(thrown(() => fn(v, 'op', 'p')) === msgReq, 'must throw the fixed message')
+                }
+            }
+            assert.strict.deepEqual(k, 0)
+        })
+
+        it('字元檢查照各協定: FTP拒控制字元與首尾空白, SFTP只拒NUL', function() {
+            assert.strict.deepEqual(thrown(() => chkRemoteArg.ftpPathOpt('a\r\n', 'op', 'p')), msgCtl)
+            assert.strict.deepEqual(thrown(() => chkRemoteArg.ftpPathOpt('a ', 'op', 'p')), 'op: invalid p: must not start or end with whitespace characters')
+            assert.strict.deepEqual(chkRemoteArg.sftpOpt('a\r\n ', 'op', 'p'), 'a\r\n ')
+            assert.strict.deepEqual(thrown(() => chkRemoteArg.sftpOpt('a\x00', 'op', 'p')), 'op: invalid p: must not contain a NUL character')
+        })
+
+    })
+
     describe('sftp', function() {
 
         it('只拒絕NUL, 其餘控制字元與非字串原樣回傳', function() {

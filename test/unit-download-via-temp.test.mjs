@@ -639,6 +639,35 @@ describe('unit-download-via-temp', function() {
             assert.strict.deepEqual(listDir(fdTemp), [])
         })
 
+        it('目標為指向資料夾之連結(junction): 跟進判定, 傳輸前即reject(不呼叫傳輸函數), 指向處不動', async function() {
+            let fd = `${fdOut}/u10j`
+            w.fsCleanFolder(fd)
+            let fdReal = path.resolve(`${fd}/real`)
+            w.fsCreateFolder(fdReal)
+            fs.writeFileSync(`${fdReal}/keep.txt`, 'keep', 'utf8')
+            let fpLink = `${fd}/t.bin`
+            fs.symlinkSync(fdReal, fpLink, 'junction')
+            try {
+                let nCall = 0
+                let r = await settleWithin(run(fpLink, async () => {
+                    nCall++
+                }), 5000)
+                assert.strict.deepEqual(r.err, 'ftpDownload: fpLocal is a directory, fpLocal is not changed')
+                assert.strict.deepEqual(nCall, 0)
+                assert.strict.deepEqual(fs.readFileSync(`${fdReal}/keep.txt`, 'utf8'), 'keep')
+                assert.strict.deepEqual(listDir(fdTemp), [])
+            }
+            finally {
+                //只拆連結本身, 不得遞迴刪入指向處
+                if (process.platform === 'win32') {
+                    fs.rmdirSync(fpLink)
+                }
+                else {
+                    fs.unlinkSync(fpLink)
+                }
+            }
+        })
+
         it('傳輸期間目標變為資料夾: 移動時EISDIR, 不重試, 暫存清除, 該資料夾不動', async function() {
             let fp = prepOut('u11')
             let st = mockRename([])
@@ -673,6 +702,9 @@ describe('unit-download-via-temp', function() {
                 assert.strict.deepEqual(r.ok, true, `長檔名須可下載: ${String(r.err)}`) //暫存名過長會ENAMETOOLONG
                 assert.strict.ok(names.length === 1 && Buffer.byteLength(names[0], 'utf8') <= 255 && /\.\d+\.[0-9A-Za-z]{8}\.part$/.test(names[0]), `暫存檔名不符: ${names}`)
                 assert.strict.ok(!/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(names[0]), '暫存檔名不得含孤立之代理字元(截短切到字元中間)')
+                if (nm === nameAscii) {
+                    assert.strict.ok(names[0].startsWith(`${'b'.repeat(149)}.`), `基底須截短至149位元組(規則R-DL-04): ${names[0]}`)
+                }
                 assertFile(fp, buf, '目標須為新內容')
             }
 
@@ -694,6 +726,7 @@ describe('unit-download-via-temp', function() {
             let r2 = await settleWithin(run(fpX, writeAll()), 5000)
             assert.strict.deepEqual(r2.ok, true, `跨磁碟長檔名須可下載: ${String(r2.err)}`)
             assert.strict.ok(namesStage.length === 1 && Buffer.byteLength(namesStage[0], 'utf8') <= 255, `目標同資料夾暫存名不符: ${namesStage}`)
+            assert.strict.ok(namesStage[0].startsWith(`${'b'.repeat(150)}.`), `目標同資料夾暫存名之基底上限150位元組: ${namesStage}`)
         })
 
         it('保留暫存檔名失敗: 連續遇名稱已存在(EEXIST)至多嘗試5次即reject; 遇其他錯誤(EACCES)不重試; 皆不呼叫傳輸函數, 舊檔不動', async function() {
@@ -719,6 +752,66 @@ describe('unit-download-via-temp', function() {
                 assert.strict.deepEqual(nTry, nExp, code) //EEXIST有界, 其他錯誤不重試
                 assert.strict.deepEqual(nCall, 0)
                 assertFile(fp, OLD, '目標須為舊檔')
+            }
+        })
+
+        it('目標檔名含暫存名前綴不收之字元(DEL): 暫存檔名基底該字元改為_, 仍為可辨識之暫存名格式, 下載成功', async function() {
+            let fd = `${fdOut}/u15`
+            w.fsCleanFolder(fd)
+            let fp = `${fd}/a\u007fb.bin`
+            let names = []
+            let r = await settleWithin(run(fp, async (fpTemp) => {
+                names.push(path.basename(fpTemp))
+                await fs.promises.writeFile(fpTemp, buf)
+            }), 5000)
+            assert.strict.deepEqual(r.ok, true, `須可下載: ${String(r.err)}`)
+            //前綴整個被丟棄時檔名為<行程id>.<隨機碼>.part, 不合暫存名格式, 崩潰殘留清理(sweepStale)認不出
+            assert.strict.ok(names.length === 1 && /^a_b\.bin\.\d+\.[0-9A-Za-z]{8}\.part$/.test(names[0]), `暫存檔名不符: ${JSON.stringify(names)}`)
+            assertFile(fp, buf, '目標須為新內容')
+        })
+
+        it('目標檔名含資料流語法之:: Windows上仍於移至目標時以(EINVAL)reject, 暫存區與目標資料夾皆無殘留; 其他平台暫存名改為_而下載成功', async function() {
+            let fd = `${fdOut}/u17`
+            for (let [nm, stem] of [['a:b.bin', 'a_b.bin'], [':ab.bin', '_ab.bin']]) {
+                w.fsCleanFolder(fd)
+                w.fsCleanFolder(fdTemp)
+                let names = []
+                let r = await settleWithin(run(`${fd}/${nm}`, async (fpTemp) => {
+                    names.push(path.basename(fpTemp))
+                    await fs.promises.writeFile(fpTemp, buf)
+                }), 5000)
+                assert.strict.ok(names.length === 1 && names[0].startsWith(`${stem}.`) && /\.\d+\.[0-9A-Za-z]{8}\.part$/.test(names[0]), `暫存檔名不符(${nm}): ${JSON.stringify(names)}`)
+                if (process.platform === 'win32') {
+                    assert.strict.deepEqual(r.err, 'ftpDownload: can not move the downloaded file to fpLocal (EINVAL), fpLocal is not changed', nm)
+                    assert.strict.deepEqual(listDir(fdTemp), [], '暫存區不得有殘留')
+                    assert.strict.deepEqual(listDir(fd), [], '目標資料夾不得有殘留')
+                }
+                else {
+                    assert.strict.deepEqual(r.ok, true, String(r.err))
+                }
+            }
+        })
+
+        it('目標檔名含Windows不可用之字元: Windows上於傳輸前reject且暫存區與目標資料夾皆無殘留; 其他平台暫存名改為_而下載成功', async function() {
+            let fd = `${fdOut}/u16`
+            for (let nm of ['a?b.bin', 'a*b.bin']) {
+                w.fsCleanFolder(fd)
+                w.fsCleanFolder(fdTemp)
+                let names = []
+                let r = await settleWithin(run(`${fd}/${nm}`, async (fpTemp) => {
+                    names.push(path.basename(fpTemp))
+                    await fs.promises.writeFile(fpTemp, buf)
+                }), 5000)
+                if (process.platform === 'win32') {
+                    assert.strict.deepEqual(r.err, 'ftpDownload: can not create a temporary file in fdDownloadTemp (ENOENT), fpLocal is not changed', nm)
+                    assert.strict.deepEqual(names, [], `不得開始傳輸: ${nm}`)
+                    assert.strict.deepEqual(listDir(fdTemp), [], `暫存區不得有殘留: ${nm}`)
+                    assert.strict.deepEqual(listDir(fd), [], `目標資料夾不得有殘留: ${nm}`)
+                }
+                else {
+                    assert.strict.deepEqual(r.ok, true, `${nm}: ${String(r.err)}`)
+                    assert.strict.ok(names.length === 1 && /^a_b\.bin\.\d+\.[0-9A-Za-z]{8}\.part$/.test(names[0]), `暫存檔名不符: ${JSON.stringify(names)}`)
+                }
             }
         })
 
@@ -995,6 +1088,14 @@ describe('unit-download-via-temp', function() {
             await run(fp, writeAll(), { optCall: { onTrace: rec3.onTrace } })
             assert.strict.deepEqual(rec3.evs[0], { type: 'sweep', removed: 1 })
             assert.strict.deepEqual(listDir(fdTemp), [])
+        })
+
+        it('檔名含行分隔字元(U+2028)之殘檔亦認得並清除', async function() {
+            let fp = prepOut('s4')
+            mk(`u${String.fromCharCode(0x2028)}v.bin.${deadPid()}.AbCdEfGh.part`, 30)
+            let rec = recorder()
+            await run(fp, writeAll(), { optCall: { onTrace: rec.onTrace } })
+            assert.strict.deepEqual([rec.evs[0], listDir(fdTemp)], [{ type: 'sweep', removed: 1 }, []])
         })
 
         it('暫存區不存在時不拋錯: sweep回報0, 其後建立暫存區並完成下載', async function() {
