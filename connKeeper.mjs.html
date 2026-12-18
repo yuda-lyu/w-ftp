@@ -29,7 +29,7 @@
 <nav >
     
     
-    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFtp">WFtp</a></li><li><a href="global.html#callUserCb">callUserCb</a></li><li><a href="global.html#conn">conn</a></li><li><a href="global.html#connKeeper">connKeeper</a></li><li><a href="global.html#cwd">cwd</a></li><li><a href="global.html#download">download</a></li><li><a href="global.html#downloadViaTemp">downloadViaTemp</a></li><li><a href="global.html#fdTempOfCall">fdTempOfCall</a></li><li><a href="global.html#ftp">ftp</a></li><li><a href="global.html#ftpPath">ftpPath</a></li><li><a href="global.html#ftpPathDirs">ftpPathDirs</a></li><li><a href="global.html#ftpPathDirsReq">ftpPathDirsReq</a></li><li><a href="global.html#ftpPathReq">ftpPathReq</a></li><li><a href="global.html#ftpRpathLocal">ftpRpathLocal</a></li><li><a href="global.html#genLink">genLink</a></li><li><a href="global.html#hasCaseClash">hasCaseClash</a></li><li><a href="global.html#isEntry">isEntry</a></li><li><a href="global.html#isFile">isFile</a></li><li><a href="global.html#isFolder">isFolder</a></li><li><a href="global.html#isSavable">isSavable</a></li><li><a href="global.html#listMs2time">listMs2time</a></li><li><a href="global.html#ls">ls</a></li><li><a href="global.html#mkdir">mkdir</a></li><li><a href="global.html#modify2time">modify2time</a></li><li><a href="global.html#ms2time">ms2time</a></li><li><a href="global.html#must">must</a></li><li><a href="global.html#parseMlst">parseMlst</a></li><li><a href="global.html#pwd">pwd</a></li><li><a href="global.html#quit">quit</a></li><li><a href="global.html#readConnOpt">readConnOpt</a></li><li><a href="global.html#readFdTemp">readFdTemp</a></li><li><a href="global.html#readTransportation">readTransportation</a></li><li><a href="global.html#remoteSibling">remoteSibling</a></li><li><a href="global.html#reqLink">reqLink</a></li><li><a href="global.html#sftp">sftp</a></li><li><a href="global.html#sftpReq">sftpReq</a></li><li><a href="global.html#stat">stat</a></li><li><a href="global.html#syncToLocal">syncToLocal</a></li><li><a href="global.html#syncToRemote">syncToRemote</a></li><li><a href="global.html#upload">upload</a></li><li><a href="global.html#uploadViaTemp">uploadViaTemp</a></li><li><a href="global.html#withTimeLimit">withTimeLimit</a></li></ul>
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFtp">WFtp</a></li><li><a href="global.html#callUserCb">callUserCb</a></li><li><a href="global.html#conn">conn</a></li><li><a href="global.html#connKeeper">connKeeper</a></li><li><a href="global.html#cwd">cwd</a></li><li><a href="global.html#download">download</a></li><li><a href="global.html#downloadViaTemp">downloadViaTemp</a></li><li><a href="global.html#fdTempOfCall">fdTempOfCall</a></li><li><a href="global.html#ftp">ftp</a></li><li><a href="global.html#ftpPath">ftpPath</a></li><li><a href="global.html#ftpPathDirs">ftpPathDirs</a></li><li><a href="global.html#ftpPathDirsReq">ftpPathDirsReq</a></li><li><a href="global.html#ftpPathOpt">ftpPathOpt</a></li><li><a href="global.html#ftpPathReq">ftpPathReq</a></li><li><a href="global.html#ftpRpathLocal">ftpRpathLocal</a></li><li><a href="global.html#genLink">genLink</a></li><li><a href="global.html#genOpErr">genOpErr</a></li><li><a href="global.html#hasCaseClash">hasCaseClash</a></li><li><a href="global.html#isEntry">isEntry</a></li><li><a href="global.html#isFile">isFile</a></li><li><a href="global.html#isFolder">isFolder</a></li><li><a href="global.html#isSavable">isSavable</a></li><li><a href="global.html#listMs2time">listMs2time</a></li><li><a href="global.html#ls">ls</a></li><li><a href="global.html#mkdir">mkdir</a></li><li><a href="global.html#modify2time">modify2time</a></li><li><a href="global.html#ms2time">ms2time</a></li><li><a href="global.html#must">must</a></li><li><a href="global.html#parseMlst">parseMlst</a></li><li><a href="global.html#pwd">pwd</a></li><li><a href="global.html#quit">quit</a></li><li><a href="global.html#readConnOpt">readConnOpt</a></li><li><a href="global.html#readFdTemp">readFdTemp</a></li><li><a href="global.html#readTransportation">readTransportation</a></li><li><a href="global.html#remoteSibling">remoteSibling</a></li><li><a href="global.html#reqLink">reqLink</a></li><li><a href="global.html#sftp">sftp</a></li><li><a href="global.html#sftpOpt">sftpOpt</a></li><li><a href="global.html#sftpReq">sftpReq</a></li><li><a href="global.html#stat">stat</a></li><li><a href="global.html#syncToLocal">syncToLocal</a></li><li><a href="global.html#syncToRemote">syncToRemote</a></li><li><a href="global.html#upload">upload</a></li><li><a href="global.html#uploadViaTemp">uploadViaTemp</a></li><li><a href="global.html#withTimeLimit">withTimeLimit</a></li></ul>
     
 </nav>
 
@@ -289,18 +289,17 @@ function reqLink(link, run, o) {
 /**
  * 單一實例之連線保管者
  *
- * 重新連線: 僅canReconnect(link)為true之已死連線才重新連線(同一死連線併發要求者共用同一次嘗試); 就緒後執行replay(重放使用者狀態), 重放失敗即清空目前連線(須重新conn, 免於相對路徑指向他處);
+ * 重新連線: 就緒過而已死之連線(伺服器關閉或本套件銷毀)於下一個操作重新連線(同一死連線併發要求者共用同一次嘗試); 就緒後執行replay(重放使用者狀態), 重放失敗即清空目前連線(須重新conn, 免於相對路徑指向他處);
  * 連不上者保留死連線, 下一個操作再試; 嘗試期間另有conn換上新連線者改用之(待其就緒);
  * 取消(reconnect之setCancel所給函數, 他方已併入同一嘗試者不取消; cancelPending(old)供quit)後之要求者另起新嘗試, 重放中取消者一併清空連線
  *
  * @param {Object} o 輸入設定物件
  * @param {Function} o.open 輸入建立新連線之函數, 回傳連線包裝物件(已setReady)
- * @param {Function} o.canReconnect 輸入判定死連線可否自動重新連線之函數(link)
- * @param {Function} [o.replay=null] 輸入重新連線後重放使用者狀態之函數(link, timeLimit)
+ * @param {Function} [o.replay=null] 輸入重新連線後重放使用者狀態之函數(link, timeLimit), reject之值若帶code(數字或固定詞彙字串)即列入還原失敗之訊息
  * @param {Integer} o.timeLimit 輸入逾時毫秒
  * @returns {Object} 回傳{ current(), connect(trace), refuse(), acquire(op, trace), reconnect(old, o), cancelPending(old), clearIf(link) }
  */
-function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
+function connKeeper({ open, replay = null, timeLimit }) {
     let current = null
     let pending = null //進行中之重新連線{ old, p, joined(併入之他方數), replaying, cancel() }
 
@@ -412,7 +411,8 @@ function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
                     return adopt()
                 }
                 clearIf(old) //無法重放使用者狀態, 不沿用
-                let code = typeof get(err, 'code') === 'number' ? String(err.code) : (link.code || 'CLOSED')
+                let c = get(err, 'code') //FTP回應碼與SFTP狀態碼為數字, ssh2-sftp-client與本套件之代碼為固定詞彙字串
+                let code = typeof c === 'number' ? String(c) : (isestr(c) &amp;&amp; reCode.test(c) ? c : (link.code || 'CLOSED'))
                 return Promise.reject({ kind: 'replay', code })
             }
         }
@@ -469,7 +469,7 @@ function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
         }
     }
 
-    //acquire, 取得供操作op使用之連線: 未conn或已quit者reject; conn未就緒者等待; 死連線可重新連線者重新連線(事件'reconnect'), 否則reject
+    //acquire, 取得供操作op使用之連線: 未conn或已quit者reject; conn未就緒者等待; 就緒過而已死之連線重新連線(事件'reconnect')
     let acquire = async (op, trace) => {
         let emit = (ok) => {
             if (trace) {
@@ -490,9 +490,6 @@ function connKeeper({ open, canReconnect, replay = null, timeLimit }) {
             }
             if (!link.ready) { //conn本身失敗(其reject由conn回報)
                 return Promise.reject(msgNotInit)
-            }
-            if (!canReconnect(link)) {
-                return Promise.reject(msgClosed(op, link.code))
             }
             let r = null
             try {
@@ -561,7 +558,7 @@ export default connKeeper
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 16 2026 21:43:08 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 18 2026 13:45:41 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

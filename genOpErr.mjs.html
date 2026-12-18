@@ -1,0 +1,130 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    
+    <meta charset="utf-8">
+    <title>genOpErr.mjs - Documentation</title>
+    
+    
+    <script src="scripts/prettify/prettify.js"></script>
+    <script src="scripts/prettify/lang-css.js"></script>
+    <!--[if lt IE 9]>
+      <script src="//html5shiv.googlecode.com/svn/trunk/html5.js"></script>
+    <![endif]-->
+    <link type="text/css" rel="stylesheet" href="styles/prettify.css">
+    <link type="text/css" rel="stylesheet" href="styles/jsdoc.css">
+    <script src="scripts/nav.js" defer></script>
+    
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+</head>
+<body>
+
+<input type="checkbox" id="nav-trigger" class="nav-trigger" />
+<label for="nav-trigger" class="navicon-button x">
+  <div class="navicon"></div>
+</label>
+
+<label for="nav-trigger" class="overlay"></label>
+
+<nav >
+    
+    
+    <h2><a href="index.html">Home</a></h2><h3>Global</h3><ul><li><a href="global.html#WFtp">WFtp</a></li><li><a href="global.html#callUserCb">callUserCb</a></li><li><a href="global.html#conn">conn</a></li><li><a href="global.html#connKeeper">connKeeper</a></li><li><a href="global.html#cwd">cwd</a></li><li><a href="global.html#download">download</a></li><li><a href="global.html#downloadViaTemp">downloadViaTemp</a></li><li><a href="global.html#fdTempOfCall">fdTempOfCall</a></li><li><a href="global.html#ftp">ftp</a></li><li><a href="global.html#ftpPath">ftpPath</a></li><li><a href="global.html#ftpPathDirs">ftpPathDirs</a></li><li><a href="global.html#ftpPathDirsReq">ftpPathDirsReq</a></li><li><a href="global.html#ftpPathOpt">ftpPathOpt</a></li><li><a href="global.html#ftpPathReq">ftpPathReq</a></li><li><a href="global.html#ftpRpathLocal">ftpRpathLocal</a></li><li><a href="global.html#genLink">genLink</a></li><li><a href="global.html#genOpErr">genOpErr</a></li><li><a href="global.html#hasCaseClash">hasCaseClash</a></li><li><a href="global.html#isEntry">isEntry</a></li><li><a href="global.html#isFile">isFile</a></li><li><a href="global.html#isFolder">isFolder</a></li><li><a href="global.html#isSavable">isSavable</a></li><li><a href="global.html#listMs2time">listMs2time</a></li><li><a href="global.html#ls">ls</a></li><li><a href="global.html#mkdir">mkdir</a></li><li><a href="global.html#modify2time">modify2time</a></li><li><a href="global.html#ms2time">ms2time</a></li><li><a href="global.html#must">must</a></li><li><a href="global.html#parseMlst">parseMlst</a></li><li><a href="global.html#pwd">pwd</a></li><li><a href="global.html#quit">quit</a></li><li><a href="global.html#readConnOpt">readConnOpt</a></li><li><a href="global.html#readFdTemp">readFdTemp</a></li><li><a href="global.html#readTransportation">readTransportation</a></li><li><a href="global.html#remoteSibling">remoteSibling</a></li><li><a href="global.html#reqLink">reqLink</a></li><li><a href="global.html#sftp">sftp</a></li><li><a href="global.html#sftpOpt">sftpOpt</a></li><li><a href="global.html#sftpReq">sftpReq</a></li><li><a href="global.html#stat">stat</a></li><li><a href="global.html#syncToLocal">syncToLocal</a></li><li><a href="global.html#syncToRemote">syncToRemote</a></li><li><a href="global.html#upload">upload</a></li><li><a href="global.html#uploadViaTemp">uploadViaTemp</a></li><li><a href="global.html#withTimeLimit">withTimeLimit</a></li></ul>
+    
+</nav>
+
+<div id="main">
+    
+    <h1 class="page-title">genOpErr.mjs</h1>
+    
+
+    
+
+
+
+    
+    <section>
+        <article>
+            <pre class="prettyprint source linenums"><code>import get from 'lodash-es/get.js'
+import isestr from 'wsemi/src/isestr.mjs'
+import genErr from 'wsemi/src/genErr.mjs'
+import getDiagSecrets from 'wsemi/src/getDiagSecrets.mjs'
+import maskDiagErr from 'wsemi/src/maskDiagErr.mjs'
+
+
+//本模組為「伺服器回應與傳輸錯誤」之對外錯誤值(SFTP與FTP共用, 單一擁有者, 規則R-MSG-02): 原錯誤之訊息帶路徑與伺服器原文, 不直接交出
+
+
+//reCode, 可放入訊息之代碼字串(固定詞彙): 系統與Node之錯誤代碼、ssh2-sftp-client之代碼
+let reCode = /^[A-Z0-9_]{1,40}$/
+
+
+//codeOfErr, 取原錯誤之code: FTP回應碼與SFTP狀態碼(數字)原樣保留, 代碼字串須為固定詞彙, 取不到回'UNKNOWN'
+function codeOfErr(err) {
+    try {
+        let c = get(err, 'code')
+        if (Number.isInteger(c)) {
+            return c
+        }
+        if (isestr(c) &amp;&amp; reCode.test(c)) {
+            return c
+        }
+    }
+    catch (e) {}
+    return 'UNKNOWN'
+}
+
+
+/**
+ * 建立本實例之錯誤轉換函數
+ *
+ * 轉換函數(err, msg, tail, codeElse): err為字串(本套件之固定訊息)時原樣回傳; 否則回傳Error, message為`&lt;msg> (&lt;code>)&lt;tail>`, code為原錯誤之code(FTP回應碼與SFTP狀態碼為數字, 其餘為代碼字串, 取不到時用codeElse, 未給為'UNKNOWN'),
+ * errOrigin為原錯誤(含路徑與伺服器原文供程式處理; 經wsemi maskDiagErr遮罩憑證, 無憑證者即原物件, 診斷輸出與遮罩D3)
+ *
+ * @param {Object} o 輸入設定物件
+ * @param {String} o.username 輸入登入帳號字串, 僅供辨識需遮罩之帳密組合
+ * @param {String} o.password 輸入登入密碼字串, 供遮罩
+ * @returns {Function} 回傳轉換函數toOpErr(err, msg, tail, codeElse)
+ */
+function genOpErr({ username, password }) {
+    let secrets = getDiagSecrets({ username, password }).reject
+
+    return (err, msg, tail = '', codeElse = 'UNKNOWN') => {
+        if (typeof err === 'string') {
+            return err
+        }
+        let c = codeOfErr(err)
+        let code = c === 'UNKNOWN' ? codeElse : c
+        let e = genErr(String(code), `${msg} (${code})${tail}`, { errOrigin: maskDiagErr(err, secrets) })
+        e.code = code //FTP回應碼與SFTP狀態碼保持數字(同原錯誤)
+        return e
+    }
+}
+
+
+export default genOpErr
+</code></pre>
+        </article>
+    </section>
+
+
+
+
+    
+    
+</div>
+
+<br class="clear">
+
+<footer>
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 18 2026 13:45:41 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+</footer>
+
+<script>prettyPrint();</script>
+<script src="scripts/polyfill.js"></script>
+<script src="scripts/linenumber.js"></script>
+
+
+
+</body>
+</html>
