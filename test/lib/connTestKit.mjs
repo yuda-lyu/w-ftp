@@ -88,7 +88,7 @@ function newClient(transportation, port, opt = {}) {
 
 
 /**
- * 蒐集本案例啟動之伺服器與實例, 供afterEach收尾(quit以上限防懸置, 之後關閉伺服器銷毀殘留socket)
+ * 蒐集本案例啟動之伺服器與實例, 供afterEach收尾(伺服器端先以RST中斷仍開啟之連線, 再quit(以上限防懸置)與關閉伺服器)
  *
  * @returns {Object} 回傳{ ftpServer, sftpServer, client, track, cleanup }
  */
@@ -115,6 +115,10 @@ function harness() {
         closers.push(close)
     }
     let cleanup = async () => {
+        //先由伺服器端以RST中斷仍開啟之連線(不留TIME_WAIT), 其後之quit只做客戶端清理
+        for (let s of srvs) {
+            s.abort()
+        }
         for (let f of ftps) {
             await settleWithin(Promise.resolve().then(() => f.quit()), 3000)
         }

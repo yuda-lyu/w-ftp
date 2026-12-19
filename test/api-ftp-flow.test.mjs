@@ -121,11 +121,35 @@ describe('api-ftp-flow', function() {
 
     it('quit: 正常關閉連線, 之後操作被拒絕', async function() {
         let r = await ftp.quit()
-        assert.strict.deepEqual(r.code, 221)
+        assert.strict.deepEqual(r, 'ok') //固定值(同SFTP), 不回傳伺服器回覆
         let err = await ftp.ls('.')
             .then(() => null)
             .catch((e) => e)
         assert.strict.deepEqual(err, `FTP has not been initialized. please use 'conn' to construct FTP`)
+    })
+
+    it('quit: 伺服器回覆含帳密樣式之原文者, 回傳值仍為固定值, 不含伺服器原文', async function() {
+        let secret = 'user-secret-9'
+        let s = await fakeFtpServer({ fdRoot: fdSrv, hooks: { CMD: ({ cmd, reply }) => cmd === 'QUIT' && (reply(`221 goodbye ${secret}`), true) } })
+        try {
+            let f = WFtp({
+                transportation: 'FTP',
+                hostname: '127.0.0.1',
+                port: s.port,
+                username: 'u1',
+                password: 'p1',
+                timeLimit: 10000,
+            })
+            await f.conn()
+            await f.pwd()
+            let r = await f.quit()
+            assert.strict.ok(!JSON.stringify(r).includes(secret), `回傳值含伺服器原文: ${JSON.stringify(r)}`)
+            assert.strict.deepEqual(r, 'ok')
+            assert.strict.ok(s.cmds.some((v) => v === 'quit'), '須已送出QUIT')
+        }
+        finally {
+            await s.close()
+        }
     })
 
 })

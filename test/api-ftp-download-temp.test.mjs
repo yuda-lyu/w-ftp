@@ -73,6 +73,9 @@ describe('api-ftp-download-temp', function() {
 
     afterEach(async function() {
         mock.restoreAll()
+        for (let srv of servers) {
+            srv.abort() //先由伺服器端以RST中斷仍開啟之連線(不留TIME_WAIT)
+        }
         for (let ftp of clients) {
             await ftp.quit()
                 .catch(() => {})

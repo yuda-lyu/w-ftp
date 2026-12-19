@@ -38,6 +38,22 @@ import genOpErr from './genOpErr.mjs'
 let msgSizeInvalid = 'invalid result from ftpSize: must be a non-negative integer'
 
 
+//reRefused, SIZE或MLST回550之文字含下列用語者非「不存在」(拒絕存取、模式不受理、使用中)
+let reRefused = /denied|permi|privilege|authori|forbidden|not allowed|ascii|in use|being used|busy|locked|拒|权限|權限/i
+
+
+//isGone, 依MLST與SIZE之失敗回覆判定遠端路徑是否「確認不存在」(規則R-UL-03): SIZE須回550且非拒查語意; MLST須為不支援(500、501、502、504)或非拒查語意之550;
+//  回覆文字比對前先去掉回顯之路徑與檔名(其內容可能含上列用語)
+function isGone(errMlst, errSize, fp) {
+    let name = fp.slice(fp.lastIndexOf('/') + 1)
+    let isNone = (err) => {
+        let text = String(get(err, 'message', '')).replace(/\S*\/\S*/g, ' ').split(name).join(' ')
+        return get(err, 'code') === 550 && !reRefused.test(text)
+    }
+    return isNone(errSize) && ([500, 501, 502, 504].includes(get(errMlst, 'code')) || isNone(errMlst))
+}
+
+
 function CoreFTP(opt = {}) {
 
     //hostname, port, username, password, timeLimit, fdDownloadTemp, 建構設定經wsemi getOptReader讀取(單一擁有者readConnOpt, 規則R-OPT-02、R-OPT-03):
@@ -337,12 +353,12 @@ function CoreFTP(opt = {}) {
             })
         })
 
-        link.client.raw('quit', (err, res) => {
+        link.client.raw('quit', (err) => {
             if (err) {
                 end(pm.reject, isReply(err) ? toOpErr(err, 'ftpQuit: the server request failed') : connKeeper.msgClosed('ftpQuit', link.code || 'CLOSED'))
             }
             else {
-                end(pm.resolve, res)
+                end(pm.resolve, 'ok') //伺服器之回應原文不外傳(可含帳號等), 回傳固定值, 與SFTP相同
             }
             finish()
         })
@@ -1057,6 +1073,31 @@ function CoreFTP(opt = {}) {
             }
         }
 
+        //look, 查遠端路徑之種類: 'file'、'other'(非檔案)、'absent'(確認不存在, 判準見isGone)或'unknown'; 連線層級之錯誤照拋
+        let look = async (fp) => {
+            let errMlst = null
+            try {
+                let r = await cmd('mlst', fp)
+                return parseMlst(get(r, 'text', '')).type === 'file' ? 'file' : 'other'
+            }
+            catch (err) {
+                if (!isReply(err)) {
+                    throw err
+                }
+                errMlst = err
+            }
+            try {
+                await cmd('size', fp)
+                return 'file'
+            }
+            catch (err) {
+                if (!isReply(err)) {
+                    throw err
+                }
+                return isGone(errMlst, err, fp) ? 'absent' : 'unknown'
+            }
+        }
+
         //rejectAs, 建資料夾與傳輸階段之錯誤轉為固定訊息與code
         let rejectAs = (msg) => (err) => {
             return Promise.reject(toOpErr(err, msg, ', fpRemote is not changed'))
@@ -1085,17 +1126,14 @@ function CoreFTP(opt = {}) {
                     }
                 })
                     .catch(rejectAs('ftpUpload: can not create the folder of fpRemote'))
+                if (!active()) {
+                    return
+                }
+                //TYPE I, 使登入流程於傳輸前完成(其回應不混入傳輸之回應監聽)並設為二進位模式; 被拒或失敗即不送STOR, 此時尚無暫存檔
+                await cmd('type', 'I')
+                    .catch(rejectAs('ftpUpload: transfer failed'))
             },
             put: async (fpTemp, active) => {
-                //TYPE I, 使登入流程於傳輸前完成(其回應不混入傳輸之回應監聽)並確保二進位模式
-                try {
-                    await cmd('type', 'I')
-                }
-                catch (err) {
-                    if (!isReply(err)) {
-                        throw err
-                    }
-                }
                 let l = link
                 await putStream({
                     conn: l.client,
@@ -1133,6 +1171,7 @@ function CoreFTP(opt = {}) {
                 return Number(m[1])
             },
             isFile,
+            look,
             rename: (fpFrom, fpTo) => {
                 let l = link
                 return sendOn(l.client, (cb) => {
@@ -1143,14 +1182,8 @@ function CoreFTP(opt = {}) {
             remove: (fp) => {
                 return cmd('dele', fp)
             },
-            isAbsent: async (fp) => {
-                try {
-                    await cmd('size', fp)
-                    return false
-                }
-                catch (err) {
-                    return get(err, 'code') === 550
-                }
+            isAbsent: (fp) => {
+                return look(fp).then((k) => k === 'absent', () => false)
             },
             abort: () => {
                 abortConn()
@@ -1209,9 +1242,10 @@ function CoreFTP(opt = {}) {
         //check, 先於任何連線操作; 遠端暫存名由fpRemote組成, 上傳前逐層建立其資料夾
         chkRemoteArg.ftpPathDirs(fpRemote, 'ftpUpload', 'fpRemote')
 
-        //fpLocal
-        if (!isestr(fpLocal)) {
-            return Promise.reject(`ftpUpload: invalid fpLocal: must be a non-empty string`)
+        //fpLocal, 須為不含NUL之非空字串(wsemi chkPath, 同download之fpLocal)
+        let msgLocal = chkPath(fpLocal, 'fpLocal')
+        if (msgLocal !== '') {
+            return Promise.reject(`ftpUpload: ${msgLocal}`)
         }
 
         //check
@@ -1238,6 +1272,12 @@ function CoreFTP(opt = {}) {
         fileSize = cint(fileSize)
         // console.log('fileSize', fileSize)
 
+        //fpRemote非檔案路徑者不取得連線
+        let msgTarget = uploadViaTemp.chkTarget(fpRemote)
+        if (msgTarget !== '') {
+            return Promise.reject(msgTarget)
+        }
+
         //link, 控制連線已中斷者於此重新連線並重放cwd
         let link = await keeper.acquire('ftpUpload', downloadViaTemp.traceOf(optCall))
 
@@ -1248,6 +1288,7 @@ function CoreFTP(opt = {}) {
             fileSize,
             timeLimit,
             optCall,
+            toOpErr,
             genAdapter: (emit) => genUploadAdapter(link, fpLocal, fpRemote, fileSize, cbProcess, emit),
         })
     }

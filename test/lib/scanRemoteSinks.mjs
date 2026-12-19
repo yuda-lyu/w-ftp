@@ -9,7 +9,7 @@ let namesClient = new Set(['client', 'conn', 'sftp'])
 let exempt = new Set(['on', 'once', 'off', 'removeListener', 'removeAllListeners', 'destroy', 'end'])
 
 //wrappers, 本套件內把字串送往伺服器之中介函數(含以回調取得連線物件之req、reqLink), 其呼叫站點亦列入盤點
-let wrappers = new Set(['rawOn', 'reqOn', 'req', 'reqLink', 'statOn', 'cmdOn', 'cmd', 'sendOn', 'putStream', 'sftpMkdirp', 'sftpPutFile'])
+let wrappers = new Set(['rawOn', 'reqOn', 'req', 'reqLink', 'statOn', 'cmdOn', 'cmd', 'sendOn', 'putStream', 'sftpMkdirp', 'sftpPutFile', 'statRaw'])
 
 //callbackWrappers, 其函數引數之參數即連線物件(回調之參數名任意, 亦視為連線物件)
 let callbackWrappers = new Set(['req', 'reqLink'])

@@ -51,7 +51,7 @@ async function conn(opt = {}) {
 /**
  * 關閉與伺服器連線
  *
- * 已中斷之連線僅清理並resolve'ok'(不另建連線)；FTP送出QUIT並回傳伺服器回應，SFTP待連線關閉後resolve'ok'；伺服器未於WFtp之opt.timeLimit內回覆或關閉時硬關閉連線並reject(`ftpQuit timeout[timeLimit]`)。進行中之重新連線一併取消。
+ * 已中斷之連線僅清理並resolve'ok'(不另建連線)；FTP送出QUIT、待伺服器回覆後resolve'ok'(不外傳回覆原文)，SFTP待連線關閉後resolve'ok'；伺服器未於WFtp之opt.timeLimit內回覆或關閉時硬關閉連線並reject(`ftpQuit timeout[timeLimit]`)。進行中之重新連線一併取消。
  *
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到'timeout'({ timeLimit, stage: 'quit' })事件，預設null
@@ -243,7 +243,7 @@ async function isFolder(fpRemote, opt = {}) {
  * @param {String} opt.fpLocal 輸入本機指定檔案字串，須為不含NUL之非空字串
  * @param {Function} [opt.cbProcess=null] 輸入回調進度函數，收到{ progress, name, fpRemote, fpLocal }，progress為已接收位元組之百分比；逾時後不再通知，回調之同步拋錯與回傳之rejected promise(async函數拋錯等)皆忽略(不影響下載，行程不因此中止)
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
- * @param {String} [opt.opt.fdDownloadTemp] 輸入本次下載之暫存區資料夾字串，為寫入目標：未給(undefined、null)用WFtp之opt.fdDownloadTemp，給了而無效(非字串、空字串、含NUL、讀取拋錯等)即reject(`ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`，不回顯傳入值)，先於建立本機資料夾與任何連線操作；因此本方法之opt給了而非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者亦reject(`ftpDownload: invalid opt: must be a readable object`)
+ * @param {String} [opt.opt.fdDownloadTemp] 輸入本次下載之暫存區資料夾字串，為寫入目標：未給(undefined、null)用WFtp之opt.fdDownloadTemp，給了而無效(非字串、空字串、含NUL、讀取拋錯等)即reject(`ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string`，含NUL者為`... must not contain a NUL character`，不回顯傳入值)，先於建立本機資料夾與任何連線操作；因此本方法之opt給了而非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者亦reject(`ftpDownload: invalid opt: must be a readable object`)
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，收到凍結之事件物件{ type, ... }，type為'reconnect'({ ok })、'sweep'({ removed })、'temp'({ act: 'create'或'remove', ok })、'timeout'({ timeLimit, stage: 'stat'或'transfer' })、'transfer'({ ok, late })、'verify'({ ok, size, sizeRemote })、'retry'({ n, code })、'move'({ mode: 'rename'或'copy' })；逾時後之'transfer'(late為true)與'temp'(act為'remove')於reject之後才發生；回調之拋錯與rejection皆忽略，預設null
  * @return {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
  * @example
@@ -292,9 +292,9 @@ async function download(fpRemote, fpLocal, cbProcess = null, opt = {}) {
  * 傳輸失敗(含連線中斷)、逾時、大小不符、本機檔改變或改名失敗時，刪除遠端暫存並reject，fpRemote之舊檔不動。FTP以串流讀本機檔(不整檔讀入記憶體)，不改變工作目錄；多層資料夾自動建立。
  *
  * 改名：SFTP用posix-rename@openssh.com擴充覆蓋(原子)，伺服器未支援或拒絕時改用一般rename；FTP用RNFR/RNTO。伺服器之rename不覆蓋既有檔時(部分FTP伺服器、無該擴充之SFTP伺服器)，改依序「舊檔改為暫存名(`<檔名>.<行程id>.<隨機碼>.old`)、暫存改為fpRemote、刪除舊檔暫名」，此時非原子(兩次改名之間fpRemote不存在)，中途失敗會嘗試把舊檔改回。
- * 伺服器須允許改名與刪除；不允許改名者reject(`ftpUpload: can not rename the temporary file to fpRemote (<code>), fpRemote is not changed`)，新內容已就位但舊檔暫名刪不掉者reject(`ftpUpload: fpRemote is updated, but can not remove the old file kept under a temporary name in the same folder`)。
+ * 伺服器須允許改名與刪除；不允許改名者reject(`ftpUpload: can not rename the temporary file to fpRemote (<code>), fpRemote is not changed`)，新內容已就位但舊檔暫名刪不掉者reject(`ftpUpload: fpRemote is updated, but can not remove the old file kept under a temporary name in the same folder (<code>)`)。
  *
- * 失敗訊息(固定詞彙，不含路徑與伺服器訊息)：建立遠端資料夾或傳輸本身失敗且暫存已清除時reject Error(`ftpUpload: can not create the folder of fpRemote (<code>), fpRemote is not changed`、`ftpUpload: transfer failed (<code>), fpRemote is not changed`，見README之Errors)；暫存刪不掉者訊息後綴`, can not remove the remote temporary file`(傳輸錯誤改為`ftpUpload: transfer failed (<code>), ...`)；大小不符`ftpUpload: uploaded size[N] does not match local size[M], fpRemote is not changed`；本機檔改變`ftpUpload: fpLocal was changed during upload, fpRemote is not changed`；查不到暫存大小`ftpUpload: can not get the size of the uploaded temporary file (<code>), fpRemote is not changed`(FTP伺服器不支援SIZE者上傳一律如此)；交換退路中舊檔仍(或可能仍)以暫名保留者訊息含`the old file of fpRemote is kept under a temporary name in the same folder`(或`may be kept`)。
+ * 失敗值(固定詞彙，不含路徑與伺服器訊息)：建立資料夾、傳輸、核對大小、改名與清理之失敗一律reject Error(見README之Errors)：`code`為原錯誤之code(FTP回應碼與SFTP狀態碼為數字，其餘為代碼字串)，大小不符為`SIZE_MISMATCH`、本機檔大小於傳輸中改變為`LOCAL_CHANGED`；刪除舊檔暫名(新內容已就位)逾時為`TIMEOUT`；該步、大小核對或改名時無法重新連線為`CLOSED`；刪除遠端暫存失敗不改`code`，只加後綴；`errOrigin`為原錯誤，無者為null。訊息：`ftpUpload: can not create the folder of fpRemote (<code>), fpRemote is not changed`、`ftpUpload: transfer failed (<code>), fpRemote is not changed`；暫存刪不掉者訊息後綴`, can not remove the remote temporary file`；大小不符`ftpUpload: uploaded size[N] does not match local size[M] (SIZE_MISMATCH), fpRemote is not changed`；本機檔改變`ftpUpload: fpLocal was changed during upload (LOCAL_CHANGED), fpRemote is not changed`；查不到暫存大小`ftpUpload: can not get the size of the uploaded temporary file (<code>), fpRemote is not changed`(FTP伺服器不支援SIZE者上傳一律如此)；交換退路中舊檔仍(或可能仍)以暫名保留者訊息含`the old file of fpRemote is kept under a temporary name in the same folder`(或`may be kept`)。
  *
  * 逾時：建立資料夾、傳輸、核對大小、改名各階段分別以WFtp之opt.timeLimit計時(傳輸自開始起計，大檔須自行給較大值)，到時中止(銷毀本次所用之連線，FTP含數據socket，不再送出資料)、以同一設定重新連線(FTP重放曾成功之cwd)、刪除暫存後reject(`ftpUploadCore timeout[timeLimit]`；改名階段為`ftpUploadCore timeout[timeLimit] while renaming, fpRemote may or may not be updated`)；清理、還原與重新連線各步以min(timeLimit, 10000)毫秒為限。
  * 中止會一併中斷同一實例上同時進行之其他操作(如併發之下載)；使用者已quit者不重新連線。控制連線於上傳開始前已中斷者先重新連線(FTP重放cwd，SFTP確認工作資料夾仍存在)，失敗訊息見README之Connection behavior。行程崩潰或連線無法恢復而殘留之遠端暫存名不會自動清除。目標既有檔之權限與擁有者不保留(新檔依伺服器預設)；目標為符號連結者改由新檔取代該連結。
@@ -356,7 +356,7 @@ async function upload(fpLocal, fpRemote, cbProcess = null, opt = {}) {
  * @param {Object} [opt.opt={}] 輸入單次呼叫之設定物件，須為一般物件(原型為Object.prototype或null)，只讀其自有屬性；非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者各鍵視為未給，預設{}
  * @param {Integer} [opt.opt.levelLimit=null] 輸入同步之資料夾層數正整數，非正整數視為不限層數，預設null
  * @param {Boolean} [opt.opt.forceOverwriteWhenSync=false] 輸入是否不論大小一律重新下載布林值，預設false
- * @param {String} [opt.opt.fdDownloadTemp] 輸入下載暫存區資料夾字串，轉交download，見download；給了而無效或opt非一般物件即reject(`ftpSyncToLocal: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`或`ftpSyncToLocal: invalid opt: must be a readable object`)，先於建立本機資料夾與列舉
+ * @param {String} [opt.opt.fdDownloadTemp] 輸入下載暫存區資料夾字串，轉交download，見download；給了而無效或opt非一般物件即reject(`ftpSyncToLocal: invalid opt.fdDownloadTemp: must be a non-empty string`(含NUL者為`... must not contain a NUL character`)或`ftpSyncToLocal: invalid opt: must be a readable object`)，先於建立本機資料夾與列舉
  * @param {Function} [opt.opt.onTrace=null] 輸入觀察回調函數，轉交列舉遠端資料夾與各檔之download(列舉階段之事件見ls)，預設null
  * @return {Promise} 回傳Promise，resolve回傳成功訊息，reject回傳錯誤訊息
  * @example
@@ -635,7 +635,7 @@ async function pwd(opt = {}) {
  * @param {String} [opt.username=''] 輸入帳號字串，FTP不得含控制字元(U+0000～U+001F、U+007F，否則conn時reject)，預設''
  * @param {String} [opt.password=''] 輸入密碼字串，FTP不得含控制字元(同上)，預設''
  * @param {Integer} [opt.timeLimit=60000] 輸入各操作(含conn、quit、ls、stat、isFile、isFolder、mkdir、cwd、pwd與重新連線)之逾時毫秒數字，到時reject並銷毀本次所用之連線；下載為每檔自傳輸開始起計(查詢遠端檔案資訊之階段另計)，上傳為建立資料夾、傳輸、核對大小、改名各階段分別計時(見upload)，大檔須自行給較大值；0與負數視為未給，改用預設；超過2147483647(約24.8天)者以其為上限，預設60000
- * @param {String} [opt.fdDownloadTemp='./_wftpDownloadTemp'] 輸入下載暫存區資料夾字串，下載中之檔先寫入此處，完成才移至目標，於建構時轉為絕對路徑(相對路徑以當時之cwd為準)，不存在時自動建立；為寫入目標：未給(undefined、null)用預設，給了而無效(非字串、空字串、含NUL、讀取拋錯等)建構即拋錯(`invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`，不回顯傳入值)，不改用預設；勿設於syncToLocal之本機資料夾內，預設'./_wftpDownloadTemp'
+ * @param {String} [opt.fdDownloadTemp='./_wftpDownloadTemp'] 輸入下載暫存區資料夾字串，下載中之檔先寫入此處，完成才移至目標，於建構時轉為絕對路徑(相對路徑以當時之cwd為準)，不存在時自動建立；為寫入目標：未給(undefined、null)用預設，給了而無效(非字串、空字串、含NUL、讀取拋錯等)建構即拋錯(`invalid opt.fdDownloadTemp: must be a non-empty string`，含NUL者為`... must not contain a NUL character`，不回顯傳入值)，不改用預設；勿設於syncToLocal之本機資料夾內，預設'./_wftpDownloadTemp'
  * @returns {Object} 回傳FTP操作物件，包含conn、ls、stat、isFile、isFolder、download、syncToLocal、syncToRemote、upload、mkdir、cwd、pwd、quit。
  * @example
  * import WFtp from './src/WFtp.mjs'
@@ -717,7 +717,7 @@ async function pwd(opt = {}) {
  * // ftp.download p DECL_20210805055044.csv 100
  * // ftp.download ok
  * // ftp.syncToLocal { num: 0, files: [] }
- * // ftp.quit { code: 221, text: '221 Goodbye.', isMark: false, isError: false }
+ * // ftp.quit ok
  *
  * async function test_up() {
  *     let r
@@ -776,7 +776,7 @@ async function pwd(opt = {}) {
  * // ftp.upload p DECL_20210805055044.csv 100
  * // ftp.upload ok
  * // ftp.syncToRemote { num: 0, files: [] }
- * // ftp.quit { code: 221, text: '221 Goodbye.', isMark: false, isError: false }
+ * // ftp.quit ok
  *
  */
 function WFtp(opt = {}) {

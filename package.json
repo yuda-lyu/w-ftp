@@ -1,6 +1,6 @@
 {
   "name": "w-ftp",
-  "version": "1.0.112",
+  "version": "1.0.113",
   "description": "FTP與SFTP之連線、列舉、上下傳與資料夾同步工具",
   "main": "dist/w-ftp.umd.js",
   "dependencies": {

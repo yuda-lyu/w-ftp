@@ -92,7 +92,32 @@
   - **錯誤**:伺服器、函式庫與本機檔案系統之錯誤一律為固定訊息之 `Error`(帶 `code` 與 `errOrigin`),單一擁有者 `src/genOpErr.mjs`.
   - **SFTP 重新連線**:伺服器關閉連線後,下一個操作自動重連並重放工作資料夾(經 `connKeeper`;與 FTP 一致),不必重新 `conn`.
   - **`ls`**:只收非空之原始字串或不給(`undefined`、`null` 視為 `'.'`);連線憑證給了而非字串即拒.
-  - **wsemi**:`genErr`(FT10)、`genTmpFilePath`(FT11,含檔名清洗;Windows 上含 `<>"|?*`、控制字元之目標檔名於傳輸前 reject,`:` 依舊傳輸後於移動時失敗)、`fsIsFolder` 之 `followLink`(FT12)、`timeTZ2ms`(FT13).1146⑫ 之 `rd.strictPath` 因訊息與現行不同而未改(待裁示).
+  - **wsemi**:`genErr`(FT10)、`genTmpFilePath`(FT11,含檔名清洗;Windows 上含 `<>"|?*`、控制字元之目標檔名於傳輸前 reject,`:` 依舊傳輸後於移動時失敗)、`fsIsFolder` 之 `followLink`(FT12)、`timeTZ2ms`(FT13).1146⑫ 之 `rd.strictPath` 已於下節第 1355 項改用.
 - **測試**:`api-local-links`(連結與本機資料夾,輔助 `test/lib/linkTestKit.mjs`)、`api-error-code`、`api-ls-remote-arg`、`api-sftp-conn`(重新連線)、`unit-download-via-temp`(暫存檔名)及既有各檔.
 - **已知缺口**:本機無法建立檔案／資料夾之符號連結(`EPERM`),以 junction 與掛載點型目錄連結代替;非 Windows 之行為(`a\u007f`、`:` 等檔名)只經分支斷言,未於實機跑;下游套件之部分測試仍斷言舊訊息(本套件不改他套件).
 - **最近一次驗證**:2026-12-18(本機 Windows、wsemi 1.9.116):全套 1204 案,1202 通過、2 略過(跨磁碟案;posix 反斜線檔名案)、0 失敗;`api-sftp-conn`、`api-sftp-upload-temp` 各於加壓下連跑 20 次 0 失敗;機械變異抽樣 202(候選 449),存活與逾時 91 列皆已補案、轉殺或證明等價;eslint 0;尚未發布.
+
+## 上傳核對錯誤、`quit` 回傳、`rd.strictPath` 與測試之 TIME_WAIT(排程第 1355 項)
+
+- **現況**(晚於 1.0.112;規則 R-DL-09、R-UL-02、R-MSG-02、R-MSG-03、R-OPT-01、R-OPT-03):
+  - `fdDownloadTemp`(建構、`download`、`syncToLocal`)經 `rd.strictPath`:空字串或非字串 `invalid opt.fdDownloadTemp: must be a non-empty string`,含 NUL `... must not contain a NUL character`.`upload` 之 `fpLocal` 比照 `download` 經 wsemi `chkPath`(只有含 NUL 時訊息不同);`fdLocal`(同步)為資料夾狀態檢查,不比照.
+  - 上傳之傳輸後步驟(大小核對、本機檔改變、改名、清理)與 `TYPE I` 失敗一律為帶 `code`、`errOrigin` 之 `Error`;仍為固定字串者只有 `fpRemote is not a file path`、逾時與連線狀態訊息.
+  - `quit` 兩協定 resolve `'ok'`(不含伺服器原文).
+  - 假伺服器有 `abort()`(RST),各測試清理時先呼叫以免留下 TIME_WAIT:全套峰值 1096 → 429.
+- **測試**:`test/unit-upload-via-temp.test.mjs`、`test/api-ftp-upload-temp.test.mjs`(含 `TYPE I` 中斷案)、`test/api-sftp-upload-temp.test.mjs`、`test/api-ftp-flow.test.mjs`(伺服器回覆含帳密樣式原文而回傳仍為 `'ok'`)、`test/api-error-echo.test.mjs`(`upload` 之 `fpLocal` 含 NUL)、`test/unit-conn-opt.test.mjs`、`test/unit-download-via-temp.test.mjs`、`test/api-write-target-opt.test.mjs`、`test/api-sftp-download-temp.test.mjs`.
+- **已知缺口**:下載端之固定字串錯誤(大小不符等)尚未改為 `Error`(不在本項範圍).
+- **下游**(2026-12-19,使用端套件之複本以本版與 1.0.112 各跑其全套):只有「結束時 quit 之伺服器回覆文字遮帳密」一案轉紅(該案預期回覆原文出現於其日誌);期望值改 `'ok'` 後全綠.使用端之該案、README 與規則帳本中 quit 回覆遮罩之敘述由使用端調整.
+- **最近一次驗證**:2026-12-19(本機 Windows、wsemi 1.9.117):全套 1217 案,1215 通過、2 略過、0 失敗,連跑 3 次;eslint(`src`、`test`)0;改動行之變異 193 個,首輪殺 168、存活 25,補案後重跑殺 21,餘 4 個為等價.
+
+## 上傳交換與還原之既有缺陷(排程第 1355 項續輪)
+
+- **現況**(晚於 1.0.112;規則 R-UL-01、R-UL-02、R-UL-03):
+  - 交換中途失敗之還原只在**確認**目標不存在時改回舊檔;刪舊檔暫名另要求本次 `.part` 已確認不存在,無法確認一律保留並於訊息寫明(他人寫入等長檔不再導致舊檔被刪).
+  - 「確認不存在」:SFTP 依 ssh2 原始 `STAT` 狀態碼 2;FTP 依 `SIZE` 550 且 `SIZE`、`MLST` 之回覆皆非拒查語意(判準見帳本 R-UL-03).
+  - SFTP 上傳之查詢經 `statRaw`(保留伺服器狀態碼;回覆未帶大小為「查不到大小」而非大小不符).
+  - FTP `TYPE I` 於傳輸前(prepare 階段)送出,被拒即不送 `STOR`.
+  - `fpRemote` 非檔案路徑者於取得連線之前 reject(`uploadViaTemp.chkTarget`).
+- **測試**:`test/unit-upload-via-temp.test.mjs`、`test/api-ftp-upload-temp.test.mjs`、`test/api-sftp-upload-temp.test.mjs`;送出站點盤點 `test/unit-remote-arg-entries.test.mjs`(掃描器之中介函數清單含 `statRaw`).
+- **已知缺口**:FTP 以泛稱或他語言拒查之伺服器視為不存在;SFTP 上傳以外之操作仍經函式庫之 `stat`(一般失敗顯示為 `ENOENT`).
+- **下游**(2026-12-19,使用端套件之複本換上本版之 `src` 跑其全套):只有上節之 quit 回覆一案轉紅,期望值改 `'ok'` 後 264 通過、4 略過;使用端未呼叫 `upload`,本節之改變不另有受影響站點.
+- **最近一次驗證**:2026-12-19(本機 Windows、wsemi 1.9.117):全套 1258 案,1256 通過、2 略過、0 失敗,連跑 3 次;eslint(`src`、`test`)0;改動行之變異 215 個,首輪殺 173、存活 42,補案後轉殺 34,餘 8 個為等價.

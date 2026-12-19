@@ -16,7 +16,9 @@ describe('api-write-target-opt', function() {
     let TL = 8000
     let h = harness()
 
-    let msgFd = 'invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character'
+    let msgFd = 'invalid opt.fdDownloadTemp: must be a non-empty string'
+    let msgFdNul = 'invalid opt.fdDownloadTemp: must not contain a NUL character'
+    let msgFdOf = (v) => (typeof v === 'string' && v.includes('\0') ? msgFdNul : msgFd) //含NUL之字串另有其訊息(wsemi rd.strictPath)
     let msgOpt = 'invalid opt: must be a readable object'
 
     afterEach(async function() {
@@ -94,7 +96,7 @@ describe('api-write-target-opt', function() {
                 for (let [label, v] of badVals()) {
                     let r = await settleWithin(Promise.resolve().then(() => ftp.download('./a.txt', fpNew, null, { fdDownloadTemp: v })), 8000)
                     assert.strict.ok(r.settled && !r.ok, `fdDownloadTemp=${label}須拒絕`)
-                    assert.strict.deepEqual(r.err, `ftpDownload: ${msgFd}`, `fdDownloadTemp=${label}`) //規格: 固定訊息(V19), 不含傳入值(V20)
+                    assert.strict.deepEqual(r.err, `ftpDownload: ${msgFdOf(v)}`, `fdDownloadTemp=${label}`) //規格: 固定訊息(V19), 不含傳入值(V20)
                     assert.strict.ok(!fs.existsSync(`${c.fdLocal}/new`), `fdDownloadTemp=${label}: 不得建立本機資料夾`)
                     assert.strict.ok(!fs.existsSync(c.fdTemp), `fdDownloadTemp=${label}: 不得改用實例層級而建立暫存區`)
                 }
@@ -150,7 +152,7 @@ describe('api-write-target-opt', function() {
                 for (let [label, v] of badVals()) {
                     let r = await settleWithin(Promise.resolve().then(() => ftp.syncToLocal('.', fdNew, null, { fdDownloadTemp: v })), 8000)
                     assert.strict.ok(r.settled && !r.ok, `fdDownloadTemp=${label}須拒絕`)
-                    assert.strict.deepEqual(r.err, `ftpSyncToLocal: ${msgFd}`, `fdDownloadTemp=${label}`)
+                    assert.strict.deepEqual(r.err, `ftpSyncToLocal: ${msgFdOf(v)}`, `fdDownloadTemp=${label}`)
                 }
                 let rg = await settleWithin(Promise.resolve().then(() => ftp.syncToLocal('.', fdNew, null, getterOpt())), 8000)
                 assert.strict.ok(rg.settled && !rg.ok && rg.err === `ftpSyncToLocal: ${msgFd}`, `讀取拋錯須拒絕(實際${String(rg.err)})`)

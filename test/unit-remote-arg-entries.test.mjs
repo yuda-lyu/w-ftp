@@ -42,16 +42,16 @@ describe('unit-remote-arg-entries', function() {
             call:get=1 call:getPutSocket=1 call:ls=1 call:raw=3 call:rename=1
             new:Jsftp=1
             pass:cmdOn=1 pass:connKeeper.genLink=1 pass:get=2 pass:send=1 pass:sendOn=2 pass:watchClose=2
-            wrap:cmd=10 wrap:cmdOn=1 wrap:putStream=1 wrap:rawOn=5 wrap:reqLink=1 wrap:reqOn=2 wrap:sendOn=2 wrap:statOn=3
+            wrap:cmd=11 wrap:cmdOn=1 wrap:putStream=1 wrap:rawOn=5 wrap:reqLink=1 wrap:reqOn=2 wrap:sendOn=2 wrap:statOn=3
         `),
         //  SFTP之stat與reqLink各含一處為重新連線後確認工作資料夾(replay): 送出者為ftpCwd成功時伺服器回報之絕對路徑(輸入已於ftpCwd入口檢查), 非使用者原始值
         'CoreSFTP.mjs': pinned(`
-            alias:client=1 alias:sftp=1
+            alias:sftp=2
             call:close=3 call:connect=1 call:delete=1 call:fastGet=1 call:list=1 call:mkdir=2 call:open=1 call:posixRename=1
-            call:realPath=3 call:rename=1 call:stat=7 call:write=1
+            call:realPath=3 call:rename=1 call:stat=5 call:write=1
             new:SFTPClient=1
             pass:connKeeper.genLink=1 pass:get=2 pass:sftpConnect=1 pass:sftpMkdirp=2 pass:sftpPutFile=1
-            wrap:req=4 wrap:reqLink=3 wrap:sftpMkdirp=2 wrap:sftpPutFile=1 wrap:statOn=2
+            wrap:req=4 wrap:reqLink=3 wrap:sftpMkdirp=2 wrap:sftpPutFile=1 wrap:statOn=2 wrap:statRaw=2
         `),
         'connKeeper.mjs': pinned('pass:destroyRaw=1 pass:run=1'),
     }

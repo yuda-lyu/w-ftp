@@ -95,6 +95,9 @@ describe('api-sftp-download-temp', function() {
             u.stop()
         }
         uns = []
+        for (let srv of servers) {
+            srv.abort() //先由伺服器端以RST中斷仍開啟之連線(不留TIME_WAIT)
+        }
         for (let ftp of clients) {
             await ftp.quit()
                 .catch(() => {})
@@ -589,11 +592,13 @@ describe('api-sftp-download-temp', function() {
 
             //單次呼叫給了而無效(寫入目標): 即reject, 不改用實例層級, 先於任何寫入(舊檔不動、暫存區不建項目、不送事件)
             fs.writeFileSync(`${fd}/top.txt`, OLD, 'utf8')
+            //msgOf, 固定訊息依值之種類(wsemi rd.strictPath): 含NUL之字串與其餘無效值各有其訊息
+            let msgOf = (v) => `invalid opt.fdDownloadTemp: must ${typeof v === 'string' && v.includes('\0') ? 'not contain a NUL character' : 'be a non-empty string'}`
             for (let v of ['', 0, false, 123, [], {}, new String('x'), `${fdCall}\0x`]) { // eslint-disable-line no-new-wrappers
                 snap = null
                 let r = await settleWithin(ftp.download('./top.txt', `${fd}/top.txt`, null, { fdDownloadTemp: v, onTrace: take }), 5000)
                 assert.strict.ok(r.settled && !r.ok, `fdDownloadTemp=${typeof v}須拒絕`)
-                assert.strict.deepEqual(r.err, 'ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character', `fdDownloadTemp=${typeof v}`)
+                assert.strict.deepEqual(r.err, `ftpDownload: ${msgOf(v)}`, `fdDownloadTemp=${typeof v}`)
                 assert.strict.deepEqual(snap, null, `fdDownloadTemp=${typeof v}不得建立暫存檔`)
             }
 
@@ -609,7 +614,7 @@ describe('api-sftp-download-temp', function() {
 
             //實例層級給了而無效: 建構即拋錯(不改用預設), 未給(undefined、null)用預設
             for (let v of [123, '', false, `${fdInst}\0x`]) {
-                assert.strict.throws(() => WFtp({ transportation: 'SFTP', hostname: '127.0.0.1', port: srv.port, username: 'u1', password: 'p1', fdDownloadTemp: v }), { message: 'invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character' }, `實例fdDownloadTemp=${typeof v}`)
+                assert.strict.throws(() => WFtp({ transportation: 'SFTP', hostname: '127.0.0.1', port: srv.port, username: 'u1', password: 'p1', fdDownloadTemp: v }), { message: msgOf(v) }, `實例fdDownloadTemp=${typeof v}`)
             }
             let ftpDef = await newFtp(srv, { fdDownloadTemp: undefined })
             fs.rmSync(`${fd}/top.txt`)

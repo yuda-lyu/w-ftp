@@ -55,6 +55,7 @@ describe('api-ftp-sync-multilevel', function() {
     })
 
     after(async function() {
+        srv.abort() //先由伺服器端送RST, 使用戶端quit之連線不留TIME_WAIT
         await ftp.quit()
             .catch(() => {})
         await srv.close()

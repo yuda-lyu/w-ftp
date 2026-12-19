@@ -193,7 +193,7 @@
 
     <h5 class="h5-examples">Example</h5>
     
-    <pre class="prettyprint"><code>import WFtp from './src/WFtp.mjs'async function test_dw() {    let r    let ftp = WFtp({        hostname: `{hostname}`,        port: `{port}`,        username: `{username}`,        password: `{password}`,    })    // console.log('ftp', ftp)    await ftp.conn()    async function core() {        let fps = await ftp.ls('.')        console.log('ftp.ls', fps[0], fps.length)        r = await ftp.download('./DECL_20210805055044.csv', './_test_download_client/DECL_20210805055044.csv', (p) => {            console.log('ftp.download p', p.name, p.progress)        })        console.log('ftp.download', r)        r = await ftp.syncToLocal('.', './_test_download_client', (p) => {            console.log('ftp.syncToLocal p', p.name, p.progress)        })        console.log('ftp.syncToLocal', r)    }    await core()        .catch((err) => {            console.log(err)        })    r = await ftp.quit()    console.log('ftp.quit', r)}test_dw()    .catch((err) => {        console.log(err)    })// ftp.ls {//   name: 'DECL_202108.csv',//   type: 0,//   time: 1658302140000,//   size: '218690',//   owner: 'ftp',//   group: 'ftp',//   userPermissions: { read: true, write: true, exec: false },//   groupPermissions: { read: true, write: true, exec: false },//   otherPermissions: { read: true, write: true, exec: false }// } 74// ftp.download p DECL_20210805055044.csv 4.7320871554333515// ftp.download p DECL_20210805055044.csv 9.464174310866703// ftp.download p DECL_20210805055044.csv 14.196261466300053// ftp.download p DECL_20210805055044.csv 18.928348621733406// ftp.download p DECL_20210805055044.csv 23.660435777166754// ftp.download p DECL_20210805055044.csv 28.392522932600105// ftp.download p DECL_20210805055044.csv 33.12461008803346// ftp.download p DECL_20210805055044.csv 37.85669724346681// ftp.download p DECL_20210805055044.csv 42.58878439890016// ftp.download p DECL_20210805055044.csv 47.32087155433351// ftp.download p DECL_20210805055044.csv 52.05295870976686// ftp.download p DECL_20210805055044.csv 56.78504586520021// ftp.download p DECL_20210805055044.csv 61.517133020633565// ftp.download p DECL_20210805055044.csv 66.24922017606691// ftp.download p DECL_20210805055044.csv 70.98130733150026// ftp.download p DECL_20210805055044.csv 75.71339448693362// ftp.download p DECL_20210805055044.csv 80.44548164236697// ftp.download p DECL_20210805055044.csv 85.17756879780032// ftp.download p DECL_20210805055044.csv 89.90965595323367// ftp.download p DECL_20210805055044.csv 94.64174310866701// ftp.download p DECL_20210805055044.csv 99.37383026410038// ftp.download p DECL_20210805055044.csv 100// ftp.download ok// ftp.syncToLocal { num: 0, files: [] }// ftp.quit { code: 221, text: '221 Goodbye.', isMark: false, isError: false }async function test_up() {    let r    let ftp = WFtp()    // console.log('ftp', ftp)    await ftp.conn({        hostname: `{hostname}`,        port: `{port}`,        username: `{username}`,        password: `{password}`,    })    async function core() {        let fps = await ftp.ls('.')        console.log('ftp.ls', fps[0], fps.length)        r = await ftp.upload('./_test_upload_client/DECL_20210805055044.csv', './DECL_20210805055044.csv', (p) => {            console.log('ftp.upload p', p.name, p.progress)        })        console.log('ftp.upload', r)        r = await ftp.syncToRemote('./_test_upload_client', '.', (p) => {            console.log('ftp.syncToRemote p', p.name, p.progress)        })        console.log('ftp.syncToRemote', r)    }    await core()        .catch((err) => {            console.log(err)        })    r = await ftp.quit()    console.log('ftp.quit', r)}test_up()    .catch((err) => {        console.log(err)    })// ftp.ls {//   name: 'DECL_202108.csv',//   type: 0,//   time: 1658366760000,//   size: '218690',//   owner: 'ftp',//   group: 'ftp',//   userPermissions: { read: true, write: true, exec: false },//   groupPermissions: { read: true, write: true, exec: false },//   otherPermissions: { read: true, write: true, exec: false }// } 73// ftp.upload p DECL_20210805055044.csv 75.71339448693362// ftp.upload p DECL_20210805055044.csv 100// ftp.upload ok// ftp.syncToRemote { num: 0, files: [] }// ftp.quit { code: 221, text: '221 Goodbye.', isMark: false, isError: false }</code></pre>
+    <pre class="prettyprint"><code>import WFtp from './src/WFtp.mjs'async function test_dw() {    let r    let ftp = WFtp({        hostname: `{hostname}`,        port: `{port}`,        username: `{username}`,        password: `{password}`,    })    // console.log('ftp', ftp)    await ftp.conn()    async function core() {        let fps = await ftp.ls('.')        console.log('ftp.ls', fps[0], fps.length)        r = await ftp.download('./DECL_20210805055044.csv', './_test_download_client/DECL_20210805055044.csv', (p) => {            console.log('ftp.download p', p.name, p.progress)        })        console.log('ftp.download', r)        r = await ftp.syncToLocal('.', './_test_download_client', (p) => {            console.log('ftp.syncToLocal p', p.name, p.progress)        })        console.log('ftp.syncToLocal', r)    }    await core()        .catch((err) => {            console.log(err)        })    r = await ftp.quit()    console.log('ftp.quit', r)}test_dw()    .catch((err) => {        console.log(err)    })// ftp.ls {//   name: 'DECL_202108.csv',//   type: 0,//   time: 1658302140000,//   size: '218690',//   owner: 'ftp',//   group: 'ftp',//   userPermissions: { read: true, write: true, exec: false },//   groupPermissions: { read: true, write: true, exec: false },//   otherPermissions: { read: true, write: true, exec: false }// } 74// ftp.download p DECL_20210805055044.csv 4.7320871554333515// ftp.download p DECL_20210805055044.csv 9.464174310866703// ftp.download p DECL_20210805055044.csv 14.196261466300053// ftp.download p DECL_20210805055044.csv 18.928348621733406// ftp.download p DECL_20210805055044.csv 23.660435777166754// ftp.download p DECL_20210805055044.csv 28.392522932600105// ftp.download p DECL_20210805055044.csv 33.12461008803346// ftp.download p DECL_20210805055044.csv 37.85669724346681// ftp.download p DECL_20210805055044.csv 42.58878439890016// ftp.download p DECL_20210805055044.csv 47.32087155433351// ftp.download p DECL_20210805055044.csv 52.05295870976686// ftp.download p DECL_20210805055044.csv 56.78504586520021// ftp.download p DECL_20210805055044.csv 61.517133020633565// ftp.download p DECL_20210805055044.csv 66.24922017606691// ftp.download p DECL_20210805055044.csv 70.98130733150026// ftp.download p DECL_20210805055044.csv 75.71339448693362// ftp.download p DECL_20210805055044.csv 80.44548164236697// ftp.download p DECL_20210805055044.csv 85.17756879780032// ftp.download p DECL_20210805055044.csv 89.90965595323367// ftp.download p DECL_20210805055044.csv 94.64174310866701// ftp.download p DECL_20210805055044.csv 99.37383026410038// ftp.download p DECL_20210805055044.csv 100// ftp.download ok// ftp.syncToLocal { num: 0, files: [] }// ftp.quit okasync function test_up() {    let r    let ftp = WFtp()    // console.log('ftp', ftp)    await ftp.conn({        hostname: `{hostname}`,        port: `{port}`,        username: `{username}`,        password: `{password}`,    })    async function core() {        let fps = await ftp.ls('.')        console.log('ftp.ls', fps[0], fps.length)        r = await ftp.upload('./_test_upload_client/DECL_20210805055044.csv', './DECL_20210805055044.csv', (p) => {            console.log('ftp.upload p', p.name, p.progress)        })        console.log('ftp.upload', r)        r = await ftp.syncToRemote('./_test_upload_client', '.', (p) => {            console.log('ftp.syncToRemote p', p.name, p.progress)        })        console.log('ftp.syncToRemote', r)    }    await core()        .catch((err) => {            console.log(err)        })    r = await ftp.quit()    console.log('ftp.quit', r)}test_up()    .catch((err) => {        console.log(err)    })// ftp.ls {//   name: 'DECL_202108.csv',//   type: 0,//   time: 1658366760000,//   size: '218690',//   owner: 'ftp',//   group: 'ftp',//   userPermissions: { read: true, write: true, exec: false },//   groupPermissions: { read: true, write: true, exec: false },//   otherPermissions: { read: true, write: true, exec: false }// } 73// ftp.upload p DECL_20210805055044.csv 75.71339448693362// ftp.upload p DECL_20210805055044.csv 100// ftp.upload ok// ftp.syncToRemote { num: 0, files: [] }// ftp.quit ok</code></pre>
 
 
 
@@ -563,7 +563,7 @@
                 </td>
             
 
-            <td class="description last"><p>輸入下載暫存區資料夾字串，下載中之檔先寫入此處，完成才移至目標，於建構時轉為絕對路徑(相對路徑以當時之cwd為準)，不存在時自動建立；為寫入目標：未給(undefined、null)用預設，給了而無效(非字串、空字串、含NUL、讀取拋錯等)建構即拋錯(<code>invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character</code>，不回顯傳入值)，不改用預設；勿設於syncToLocal之本機資料夾內，預設'./_wftpDownloadTemp'</p></td>
+            <td class="description last"><p>輸入下載暫存區資料夾字串，下載中之檔先寫入此處，完成才移至目標，於建構時轉為絕對路徑(相對路徑以當時之cwd為準)，不存在時自動建立；為寫入目標：未給(undefined、null)用預設，給了而無效(非字串、空字串、含NUL、讀取拋錯等)建構即拋錯(<code>invalid opt.fdDownloadTemp: must be a non-empty string</code>，含NUL者為<code>... must not contain a NUL character</code>，不回顯傳入值)，不改用預設；勿設於syncToLocal之本機資料夾內，預設'./_wftpDownloadTemp'</p></td>
         </tr>
 
     
@@ -1948,7 +1948,7 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
                 </td>
             
 
-            <td class="description last"><p>輸入本次下載之暫存區資料夾字串，為寫入目標：未給(undefined、null)用WFtp之opt.fdDownloadTemp，給了而無效(非字串、空字串、含NUL、讀取拋錯等)即reject(<code>ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character</code>，不回顯傳入值)，先於建立本機資料夾與任何連線操作；因此本方法之opt給了而非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者亦reject(<code>ftpDownload: invalid opt: must be a readable object</code>)</p></td>
+            <td class="description last"><p>輸入本次下載之暫存區資料夾字串，為寫入目標：未給(undefined、null)用WFtp之opt.fdDownloadTemp，給了而無效(非字串、空字串、含NUL、讀取拋錯等)即reject(<code>ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string</code>，含NUL者為<code>... must not contain a NUL character</code>，不回顯傳入值)，先於建立本機資料夾與任何連線操作；因此本方法之opt給了而非一般物件(函數、陣列、類別實例等)或不可讀(已撤銷之Proxy)者亦reject(<code>ftpDownload: invalid opt: must be a readable object</code>)</p></td>
         </tr>
 
     
@@ -2068,7 +2068,7 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line360">line 360</a>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line349">line 349</a>
     </li></ul></dd>
     
 
@@ -2397,7 +2397,7 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line125">line 125</a>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line114">line 114</a>
     </li></ul></dd>
     
 
@@ -7268,7 +7268,7 @@ fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>關閉與伺服器連線</p>
-<p>已中斷之連線僅清理並resolve'ok'(不另建連線)；FTP送出QUIT並回傳伺服器回應，SFTP待連線關閉後resolve'ok'；伺服器未於WFtp之opt.timeLimit內回覆或關閉時硬關閉連線並reject(<code>ftpQuit timeout[timeLimit]</code>)。進行中之重新連線一併取消。</p></li></ul></dd>
+<p>已中斷之連線僅清理並resolve'ok'(不另建連線)；FTP送出QUIT、待伺服器回覆後resolve'ok'(不外傳回覆原文)，SFTP待連線關閉後resolve'ok'；伺服器未於WFtp之opt.timeLimit內回覆或關閉時硬關閉連線並reject(<code>ftpQuit timeout[timeLimit]</code>)。進行中之重新連線一併取消。</p></li></ul></dd>
     
 
     
@@ -7522,7 +7522,7 @@ fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>讀取兩協定(CoreFTP、CoreSFTP)共用之建構設定</p>
-<p>讀取順序與失敗訊息同改前: hostname、username、password(須為非空字串, 未給或無效皆拋<code>invalid opt.&lt;鍵&gt;: must be a non-empty string</code>, 不回顯傳入值), 其後fdDownloadTemp(給了而無效拋<code>invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character</code>);
+<p>讀取順序與失敗訊息同改前: hostname、username、password(須為非空字串, 未給或無效皆拋<code>invalid opt.&lt;鍵&gt;: must be a non-empty string</code>, 不回顯傳入值), 其後fdDownloadTemp(給了而無效拋<code>invalid opt.fdDownloadTemp: must be a non-empty string</code>, 含NUL者為<code>invalid opt.fdDownloadTemp: must not contain a NUL character</code>);
 port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否則用預設60000)依K3改用預設, 不拋錯</p></li></ul></dd>
     
 
@@ -7706,13 +7706,13 @@ port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否�
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>讀取opt.fdDownloadTemp(下載暫存區資料夾), 為寫入目標(本套件於其中建立暫存檔並清除崩潰殘留), 規則R-OPT-03: 未給(undefined、null)用def, 給了而無效(非字串、空字串、包裝物件、含NUL、讀取拋錯)即拒絕, 不改用def;
-讀取經呼叫端提供之wsemi getOptReader之rd.strict(只讀一般物件之自有屬性、每鍵只取一次), opt非一般物件或不可讀者拋'invalid opt: must be a readable object'</p></li></ul></dd>
+讀取與判定經呼叫端提供之wsemi getOptReader之rd.strictPath(只讀一般物件之自有屬性、每鍵只取一次; 判定與fs系函數之路徑檢查同一份), opt非一般物件或不可讀者拋'invalid opt: must be a readable object'</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line96">line 96</a>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line85">line 85</a>
     </li></ul></dd>
     
 
@@ -7851,7 +7851,7 @@ port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否�
 
         
 <div class="param-desc">
-    <p>回傳資料夾絕對路徑字串(相對於當下cwd), 無效拋Error(訊息為固定詞彙, 不含輸入值)</p>
+    <p>回傳資料夾絕對路徑字串(相對於當下cwd), 無效拋Error(訊息為wsemi固定詞彙<code>invalid opt.fdDownloadTemp: must be a non-empty string</code>或<code>... must not contain a NUL character</code>, 不含輸入值)</p>
 </div>
 
 
@@ -8038,7 +8038,7 @@ port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否�
 
     
 
-    <h4 class="name" id="remoteSibling"><span class="type-signature"></span>remoteSibling<span class="signature">(fpRemote, ext)</span><span class="type-signature"> &rarr; {String|null}</span></h4>
+    <h4 class="name" id="remoteSibling"><span class="type-signature"></span>remoteSibling<span class="signature">(fpRemote, ext)</span><span class="type-signature"> &rarr; {String}</span></h4>
 
     
 
@@ -8054,7 +8054,7 @@ port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="uploadViaTemp.mjs.html">uploadViaTemp.mjs</a>, <a href="uploadViaTemp.mjs.html#line54">line 54</a>
+        <a href="uploadViaTemp.mjs.html">uploadViaTemp.mjs</a>, <a href="uploadViaTemp.mjs.html#line47">line 47</a>
     </li></ul></dd>
     
 
@@ -8143,7 +8143,7 @@ port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否�
 
             
 
-            <td class="description last"><p>輸入遠端檔案路徑字串</p></td>
+            <td class="description last"><p>輸入遠端檔案路徑字串, 須為檔案路徑(chkTarget回'')</p></td>
         </tr>
 
     
@@ -8193,7 +8193,7 @@ port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否�
 
         
 <div class="param-desc">
-    <p>回傳暫存名路徑; fpRemote之檔名部分為空、'.'或'..'(非檔案路徑)時回null</p>
+    <p>回傳暫存名路徑</p>
 </div>
 
 
@@ -8205,9 +8205,6 @@ port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否�
     <dd>
         
 <span class="param-type">String</span>
-|
-
-<span class="param-type">null</span>
 
 
 
@@ -9902,7 +9899,7 @@ Windows另拒含冒號、Windows檔名不允許之字元(&lt; &gt; &quot; | ? * 
                 </td>
             
 
-            <td class="description last"><p>輸入下載暫存區資料夾字串，轉交download，見download；給了而無效或opt非一般物件即reject(<code>ftpSyncToLocal: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character</code>或<code>ftpSyncToLocal: invalid opt: must be a readable object</code>)，先於建立本機資料夾與列舉</p></td>
+            <td class="description last"><p>輸入下載暫存區資料夾字串，轉交download，見download；給了而無效或opt非一般物件即reject(<code>ftpSyncToLocal: invalid opt.fdDownloadTemp: must be a non-empty string</code>(含NUL者為<code>... must not contain a NUL character</code>)或<code>ftpSyncToLocal: invalid opt: must be a readable object</code>)，先於建立本機資料夾與列舉</p></td>
         </tr>
 
     
@@ -10467,8 +10464,8 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
 <p>先寫入遠端目標同一資料夾之本次專用暫存名(<code>&lt;檔名&gt;.&lt;行程id&gt;.&lt;8碼隨機碼&gt;.part</code>，檔名超過150位元組者基底以碼點截短)，傳輸成功結束且遠端暫存大小等於本機大小(本機大小於傳輸期間亦未改變)才改名為fpRemote；
 傳輸失敗(含連線中斷)、逾時、大小不符、本機檔改變或改名失敗時，刪除遠端暫存並reject，fpRemote之舊檔不動。FTP以串流讀本機檔(不整檔讀入記憶體)，不改變工作目錄；多層資料夾自動建立。</p>
 <p>改名：SFTP用posix-rename@openssh.com擴充覆蓋(原子)，伺服器未支援或拒絕時改用一般rename；FTP用RNFR/RNTO。伺服器之rename不覆蓋既有檔時(部分FTP伺服器、無該擴充之SFTP伺服器)，改依序「舊檔改為暫存名(<code>&lt;檔名&gt;.&lt;行程id&gt;.&lt;隨機碼&gt;.old</code>)、暫存改為fpRemote、刪除舊檔暫名」，此時非原子(兩次改名之間fpRemote不存在)，中途失敗會嘗試把舊檔改回。
-伺服器須允許改名與刪除；不允許改名者reject(<code>ftpUpload: can not rename the temporary file to fpRemote (&lt;code&gt;), fpRemote is not changed</code>)，新內容已就位但舊檔暫名刪不掉者reject(<code>ftpUpload: fpRemote is updated, but can not remove the old file kept under a temporary name in the same folder</code>)。</p>
-<p>失敗訊息(固定詞彙，不含路徑與伺服器訊息)：建立遠端資料夾或傳輸本身失敗且暫存已清除時reject Error(<code>ftpUpload: can not create the folder of fpRemote (&lt;code&gt;), fpRemote is not changed</code>、<code>ftpUpload: transfer failed (&lt;code&gt;), fpRemote is not changed</code>，見README之Errors)；暫存刪不掉者訊息後綴<code>, can not remove the remote temporary file</code>(傳輸錯誤改為<code>ftpUpload: transfer failed (&lt;code&gt;), ...</code>)；大小不符<code>ftpUpload: uploaded size[N] does not match local size[M], fpRemote is not changed</code>；本機檔改變<code>ftpUpload: fpLocal was changed during upload, fpRemote is not changed</code>；查不到暫存大小<code>ftpUpload: can not get the size of the uploaded temporary file (&lt;code&gt;), fpRemote is not changed</code>(FTP伺服器不支援SIZE者上傳一律如此)；交換退路中舊檔仍(或可能仍)以暫名保留者訊息含<code>the old file of fpRemote is kept under a temporary name in the same folder</code>(或<code>may be kept</code>)。</p>
+伺服器須允許改名與刪除；不允許改名者reject(<code>ftpUpload: can not rename the temporary file to fpRemote (&lt;code&gt;), fpRemote is not changed</code>)，新內容已就位但舊檔暫名刪不掉者reject(<code>ftpUpload: fpRemote is updated, but can not remove the old file kept under a temporary name in the same folder (&lt;code&gt;)</code>)。</p>
+<p>失敗值(固定詞彙，不含路徑與伺服器訊息)：建立資料夾、傳輸、核對大小、改名與清理之失敗一律reject Error(見README之Errors)：<code>code</code>為原錯誤之code(FTP回應碼與SFTP狀態碼為數字，其餘為代碼字串)，大小不符為<code>SIZE_MISMATCH</code>、本機檔大小於傳輸中改變為<code>LOCAL_CHANGED</code>；刪除舊檔暫名(新內容已就位)逾時為<code>TIMEOUT</code>；該步、大小核對或改名時無法重新連線為<code>CLOSED</code>；刪除遠端暫存失敗不改<code>code</code>，只加後綴；<code>errOrigin</code>為原錯誤，無者為null。訊息：<code>ftpUpload: can not create the folder of fpRemote (&lt;code&gt;), fpRemote is not changed</code>、<code>ftpUpload: transfer failed (&lt;code&gt;), fpRemote is not changed</code>；暫存刪不掉者訊息後綴<code>, can not remove the remote temporary file</code>；大小不符<code>ftpUpload: uploaded size[N] does not match local size[M] (SIZE_MISMATCH), fpRemote is not changed</code>；本機檔改變<code>ftpUpload: fpLocal was changed during upload (LOCAL_CHANGED), fpRemote is not changed</code>；查不到暫存大小<code>ftpUpload: can not get the size of the uploaded temporary file (&lt;code&gt;), fpRemote is not changed</code>(FTP伺服器不支援SIZE者上傳一律如此)；交換退路中舊檔仍(或可能仍)以暫名保留者訊息含<code>the old file of fpRemote is kept under a temporary name in the same folder</code>(或<code>may be kept</code>)。</p>
 <p>逾時：建立資料夾、傳輸、核對大小、改名各階段分別以WFtp之opt.timeLimit計時(傳輸自開始起計，大檔須自行給較大值)，到時中止(銷毀本次所用之連線，FTP含數據socket，不再送出資料)、以同一設定重新連線(FTP重放曾成功之cwd)、刪除暫存後reject(<code>ftpUploadCore timeout[timeLimit]</code>；改名階段為<code>ftpUploadCore timeout[timeLimit] while renaming, fpRemote may or may not be updated</code>)；清理、還原與重新連線各步以min(timeLimit, 10000)毫秒為限。
 中止會一併中斷同一實例上同時進行之其他操作(如併發之下載)；使用者已quit者不重新連線。控制連線於上傳開始前已中斷者先重新連線(FTP重放cwd，SFTP確認工作資料夾仍存在)，失敗訊息見README之Connection behavior。行程崩潰或連線無法恢復而殘留之遠端暫存名不會自動清除。目標既有檔之權限與擁有者不保留(新檔依伺服器預設)；目標為符號連結者改由新檔取代該連結。</p></li></ul></dd>
     
@@ -10838,9 +10835,11 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
     <dd class="tag-description"><ul class="dummy"><li><p>上傳單一檔案之共用流程(SFTP與FTP共用, 單一擁有者): 先寫入遠端同資料夾之本次專用暫存名, 傳輸成功結束且遠端暫存大小等於本機大小(本機大小亦未改變)才改名為fpRemote;
 任何失敗皆刪除遠端暫存(盡力而為, 刪不掉者記入reject訊息與onTrace), fpRemote之舊檔不動</p>
 <p>改名: 傳輸端提供posixRename者先用之(原子覆蓋); 不支援或伺服器拒絕時改用rename; 仍被拒且fpRemote為既有檔案時(伺服器之rename不覆蓋), 依序把舊檔改為暫存名(<code>&lt;檔名&gt;.&lt;行程id&gt;.&lt;隨機碼&gt;.old</code>)、暫存改為fpRemote、刪除舊檔暫名(此退路非原子, 兩次改名之間fpRemote不存在);
-交換中途失敗(含連線錯誤、逾時)之還原見restoreStep: fpRemote不存在即把舊檔改回; 連線層級之錯誤不退回其他改名方式(結果不明)</p>
-<p>逾時: 各階段(prepare: 建立遠端資料夾; transfer: 傳輸; verify: 查詢暫存大小; rename: 改名)各自以timeLimit計時, 到時呼叫adapter.abort()中止(銷毀該連線), 重新連線後清理, 再reject; 清理、還原與重新連線各步以min(timeLimit, 10000)為限;
+交換中途失敗(含連線錯誤、逾時)之還原見restoreStep: 確認fpRemote不存在即把舊檔改回, 刪除舊檔暫名前另確認本次暫存已不存在, 無法確認者一律保留; 連線層級之錯誤不退回其他改名方式(結果不明)</p>
+<p>逾時: 各階段(prepare: 建立遠端資料夾與傳輸前之設定; transfer: 傳輸; verify: 查詢暫存大小; rename: 改名)各自以timeLimit計時, 到時呼叫adapter.abort()中止(銷毀該連線), 重新連線後清理, 再reject; 清理、還原與重新連線各步以min(timeLimit, 10000)為限;
 任何失敗於reject前確認連線可用(必要時重新連線)</p>
+<p>reject值: 建立資料夾、傳輸(含傳輸前之設定)、大小核對、改名與清理之失敗為Error(與傳輸端之錯誤同形, 經toOpErr: message為<code>ftpUpload: &lt;固定詞彙&gt; (&lt;code&gt;)&lt;狀態後綴&gt;</code>, 不含路徑與伺服器原文; code為原錯誤之code, 大小不符為'SIZE_MISMATCH'、本機檔大小於傳輸中改變為'LOCAL_CHANGED'; 刪除舊檔暫名(新內容已就位)逾時為'TIMEOUT'; 該步、大小核對或改名時無法重新連線為'CLOSED'; 刪除遠端暫存失敗不改code, 只加後綴; errOrigin為原錯誤, 無原錯誤者為null);
+逾時(<code>ftpUploadCore timeout[&lt;ms&gt;]...</code>)、fpRemote非檔案路徑(chkTarget, 由呼叫端於取得連線前判定)與連線狀態(重新連線失敗等)為固定訊息字串</p>
 <p>opt.onTrace事件(type): 'timeout'({ timeLimit, stage: 'prepare'|'transfer'|'verify'|'rename'|'clean'|'reconnect' })、'transfer'({ ok, late })、'verify'({ ok, size, sizeLocal })、'temp'({ act: 'remove', ok, kind: 'part'|'old' })、'move'({ mode: 'posix'|'rename'|'swap' })、'reconnect'({ ok })由adapter發出;
 逾時後之'transfer'(late為true)可能於promise已reject後才發生</p></li></ul></dd>
     
@@ -10848,7 +10847,7 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="uploadViaTemp.mjs.html">uploadViaTemp.mjs</a>, <a href="uploadViaTemp.mjs.html#line97">line 97</a>
+        <a href="uploadViaTemp.mjs.html">uploadViaTemp.mjs</a>, <a href="uploadViaTemp.mjs.html#line92">line 92</a>
     </li></ul></dd>
     
 
@@ -11083,6 +11082,30 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
 
         <tr>
             
+                <td class="name"><code>toOpErr</code></td>
+            
+
+            <td class="type">
+            
+                
+<span class="param-type">function</span>
+
+
+
+            
+            </td>
+
+            
+
+            
+
+            <td class="description last"><p>輸入本實例之錯誤轉換函數(genOpErr), 供轉換本流程之失敗</p></td>
+        </tr>
+
+    
+
+        <tr>
+            
                 <td class="name"><code>genAdapter</code></td>
             
 
@@ -11100,7 +11123,8 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
 
             
 
-            <td class="description last"><p>輸入產生傳輸端操作物件之函數(emit), 操作物件含 prepare(active)、put(fpTemp, active)、size(fp)、isFile(fp)、posixRename(from, to)(選用, 不支援回false)、rename(from, to)、remove(fp)、isAbsent(fp, err)、abort()、reconnect()</p></td>
+            <td class="description last"><p>輸入產生傳輸端操作物件之函數(emit), 操作物件含 prepare(active)、put(fpTemp, active)、size(fp)、isFile(fp)、look(fp)、posixRename(from, to)(選用, 不支援回false)、rename(from, to)、remove(fp)、isAbsent(fp, err)、abort()、reconnect();
+look回'file'、'other'(非檔案)、'absent'(確認不存在)或'unknown'(伺服器回應不足以判定), 連線層級之錯誤照拋; isAbsent僅於確認不存在時回true</p></td>
         </tr>
 
     
@@ -11177,7 +11201,7 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line310">line 310</a>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line299">line 299</a>
     </li></ul></dd>
     
 
@@ -11548,7 +11572,7 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Dec 18 2026 18:03:31 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 19 2026 12:05:24 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

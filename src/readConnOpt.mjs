@@ -37,7 +37,7 @@ function readTransportation(opt) {
 /**
  * 讀取兩協定(CoreFTP、CoreSFTP)共用之建構設定
  *
- * 讀取順序與失敗訊息同改前: hostname、username、password(須為非空字串, 未給或無效皆拋`invalid opt.<鍵>: must be a non-empty string`, 不回顯傳入值), 其後fdDownloadTemp(給了而無效拋`invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`);
+ * 讀取順序與失敗訊息同改前: hostname、username、password(須為非空字串, 未給或無效皆拋`invalid opt.<鍵>: must be a non-empty string`, 不回顯傳入值), 其後fdDownloadTemp(給了而無效拋`invalid opt.fdDownloadTemp: must be a non-empty string`, 含NUL者為`invalid opt.fdDownloadTemp: must not contain a NUL character`);
  * port(正整數, 否則用portDef)與timeLimit(數字且轉整數後大於0, 否則用預設60000)依K3改用預設, 不拋錯
  *
  * @param {*} opt 輸入WFtp建構設定

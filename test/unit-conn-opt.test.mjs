@@ -22,7 +22,8 @@ describe('unit-conn-opt', function() {
     let base = { hostname: '127.0.0.1', username: 'u1', password: 'p1' }
 
     let msgOpt = 'invalid opt: must be a readable object'
-    let msgFd = 'invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character'
+    let msgFd = 'invalid opt.fdDownloadTemp: must be a non-empty string'
+    let msgFdNul = 'invalid opt.fdDownloadTemp: must not contain a NUL character'
     let msgTr = `invalid opt.transportation: must be one of 'FTP', 'SFTP'`
     let msgStr = (k) => `invalid opt.${k}: must be a non-empty string`
 
@@ -235,11 +236,14 @@ describe('unit-conn-opt', function() {
         it('給了而無效(空字串、非字串、包裝物件、含NUL、讀取拋錯)即拋固定訊息, 不改用預設; 未給(undefined、null)與有效者可建構, 建構不寫入', function() {
             let fd = `${fdBase}/fd1`
             for (let tr of ['FTP', 'SFTP']) {
-                for (let [label, v] of [...badStrs(), ['含NUL', `${fd}\0x`], ['僅NUL', '\0']]) {
+                for (let [label, v] of badStrs()) {
                     assert.strict.ok(thrownOf(() => WFtp({ ...base, transportation: tr, fdDownloadTemp: v })) === msgFd, `${tr} fdDownloadTemp=${label}`)
                 }
+                for (let [label, v] of [['含NUL', `${fd}\0x`], ['僅NUL', '\0']]) {
+                    assert.strict.ok(thrownOf(() => WFtp({ ...base, transportation: tr, fdDownloadTemp: v })) === msgFdNul, `${tr} fdDownloadTemp=${label}`)
+                }
                 let m = thrownOf(() => WFtp({ ...base, transportation: tr, fdDownloadTemp: 'SECRET-PATH\0x' }))
-                assert.strict.ok(m === msgFd && !m.includes('SECRET'), '訊息不得回顯傳入值')
+                assert.strict.ok(m === msgFdNul && !m.includes('SECRET'), '訊息不得回顯傳入值')
                 assert.strict.ok(thrownOf(() => WFtp(getterThrow('fdDownloadTemp', { ...base, transportation: tr }))) === msgFd, '讀取拋錯')
                 for (let v of [undefined, null, fd]) {
                     assert.strict.ok(thrownOf(() => WFtp({ ...base, transportation: tr, fdDownloadTemp: v })) === null)

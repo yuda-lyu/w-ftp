@@ -108,7 +108,9 @@ describe('unit-download-via-temp', function() {
 
         //規格(跨套件規格輸入參數之檢測機制§4 V4丙、§11〈寫入或刪除目標之路徑opt比照〉, 主控2026-11-30定): 寫入目標之路徑opt, 給了而無效(非字串、空字串、含NUL等)即拒絕(固定訊息、不回顯), undefined與null視為未給而用預設
         let def = './def-dir'
-        let msgFd = 'invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character'
+        let msgFd = 'invalid opt.fdDownloadTemp: must be a non-empty string'
+        let msgFdNul = 'invalid opt.fdDownloadTemp: must not contain a NUL character'
+        let msgFdOf = (v) => (typeof v === 'string' && v.includes('\0') ? msgFdNul : msgFd) //含NUL之字串另有其訊息(wsemi rd.strictPath)
         let msgOpt = 'invalid opt: must be a readable object'
 
         //bads, 給了而無效之值(含各種非字串、包裝物件、含NUL之字串、不可讀之值之外之函數與symbol)
@@ -155,7 +157,7 @@ describe('unit-download-via-temp', function() {
                 catch (err) {
                     msg = err.message
                 }
-                assert.strict.ok(msg === msgFd, `輸入[${label}]須拋固定訊息`)
+                assert.strict.ok(msg === msgFdOf(v), `輸入[${label}]須拋固定訊息`)
             }
             let msg2 = null
             try {
@@ -164,7 +166,7 @@ describe('unit-download-via-temp', function() {
             catch (err) {
                 msg2 = err.message
             }
-            assert.strict.ok(msg2 === msgFd && !msg2.includes('secret'), '訊息不得回顯傳入值')
+            assert.strict.ok(msg2 === msgFdNul && !msg2.includes('secret'), '訊息不得回顯傳入值')
         })
 
         it('readFdTemp: 鍵讀取拋錯(存取器)與opt非一般物件(函數、陣列、類別實例、Map、原始值、已撤銷之Proxy)即拒', function() {
@@ -203,7 +205,7 @@ describe('unit-download-via-temp', function() {
                 assert.strict.deepEqual(downloadViaTemp.fdTempOfCall(o, fdInst, 'ftpDownload'), { msg: '', fd: fdInst })
             }
             for (let [label, v] of bads()) {
-                assert.strict.deepEqual(downloadViaTemp.fdTempOfCall({ fdDownloadTemp: v }, fdInst, 'ftpDownload'), { msg: `ftpDownload: ${msgFd}`, fd: '' }, `輸入[${label}]`)
+                assert.strict.deepEqual(downloadViaTemp.fdTempOfCall({ fdDownloadTemp: v }, fdInst, 'ftpDownload'), { msg: `ftpDownload: ${msgFdOf(v)}`, fd: '' }, `輸入[${label}]`)
             }
             for (let [label, v] of nonPlains()) {
                 assert.strict.deepEqual(downloadViaTemp.fdTempOfCall(v, fdInst, 'ftpDownload'), { msg: `ftpDownload: ${msgOpt}`, fd: '' }, `opt為${label}`)
@@ -235,7 +237,7 @@ describe('unit-download-via-temp', function() {
             }
             //給op: 無效
             for (let [label, v] of bads()) {
-                assert.strict.ok(bad(() => downloadViaTemp.syncOptOf({ fdDownloadTemp: v }, 'ftpSyncToLocal')) === `ftpSyncToLocal: ${msgFd}`, `輸入[${label}]須拋字串`)
+                assert.strict.ok(bad(() => downloadViaTemp.syncOptOf({ fdDownloadTemp: v }, 'ftpSyncToLocal')) === `ftpSyncToLocal: ${msgFdOf(v)}`, `輸入[${label}]須拋字串`)
             }
             for (let [label, v] of nonPlains()) {
                 assert.strict.ok(bad(() => downloadViaTemp.syncOptOf(v, 'ftpSyncToLocal')) === `ftpSyncToLocal: ${msgOpt}`, `opt為${label}`)
@@ -296,7 +298,7 @@ describe('unit-download-via-temp', function() {
             let seen = {}
             let r = await settleWithin(run(fp, transferSeen(seen), { optCall: optThrow({ onTrace: rec.onTrace }, ['fdDownloadTemp']) }), 5000)
             assert.strict.ok(r.settled && !r.ok, '單一鍵讀取拋錯須拒絕')
-            assert.strict.deepEqual(r.err, 'ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character') //規格: 寫入目標之路徑opt給了而無效即拒(輸入參數之檢測機制§11), 訊息不含原錯誤
+            assert.strict.deepEqual(r.err, 'ftpDownload: invalid opt.fdDownloadTemp: must be a non-empty string') //規格: 寫入目標之路徑opt給了而無效即拒(輸入參數之檢測機制§11), 訊息不含原錯誤
             assert.strict.ok(seen.fd === undefined, '不得呼叫傳輸函數')
             assert.strict.deepEqual(rec.evs, [], '拒絕時不得送事件(未進入暫存區流程)')
             assert.strict.deepEqual(listDir(fdTemp), [], '不得於實例暫存區寫入任何項目')

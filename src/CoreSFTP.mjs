@@ -62,16 +62,6 @@ function CoreSFTP(opt = {}) {
     }
 
 
-    //rpFile, 解析上傳目標: 檔名部分為空、'.'或'..'者原樣交上傳流程拒絕(正規化會改變其意義)
-    function rpFile(p) {
-        let name = p.slice(p.lastIndexOf('/') + 1)
-        if (name === '' || name === '.' || name === '..') {
-            return p
-        }
-        return rp(p)
-    }
-
-
     //sftpConnect, 以本實例之設定連線(conn與重新連線共用)
     function sftpConnect(client) {
         return client.connect({
@@ -813,14 +803,37 @@ function CoreSFTP(opt = {}) {
         let dead = false
         let cancel = null //取消本次重新連線嘗試
 
-        //isFile
-        let isFile = async (fp) => {
+        //statRaw, 以ssh2之stat查詢, 回覆之狀態碼照原樣(ssh2-sftp-client之stat把一般失敗SSH_FX_FAILURE亦報為ENOENT); 連線已關閉或中斷者code為'CLOSED'
+        let statRaw = (fp) => new Promise((resolve, reject) => {
+            let sftp = link.client.sftp
+            if (!sftp) {
+                reject(Object.assign(new Error('connection closed'), { code: 'CLOSED' }))
+                return
+            }
+            sftp.stat(fp, (err, st) => {
+                if (err) {
+                    if (err.code === undefined) {
+                        err.code = 'CLOSED'
+                    }
+                    reject(err)
+                }
+                else {
+                    resolve(st)
+                }
+            })
+        })
+
+        //look, 查遠端路徑之種類: 'file'、'other'(非檔案)、'absent'(狀態碼SSH_FX_NO_SUCH_FILE)或'unknown'(其他伺服器回應); 連線層級之錯誤照拋
+        let look = async (fp) => {
             try {
-                let st = await link.client.stat(fp)
-                return get(st, 'isFile') === true
+                let st = await statRaw(fp)
+                return st.isFile() ? 'file' : 'other'
             }
             catch (err) {
-                return false
+                if (typeof get(err, 'code') !== 'number') {
+                    throw err
+                }
+                return err.code === 2 ? 'absent' : 'unknown'
             }
         }
 
@@ -863,13 +876,19 @@ function CoreSFTP(opt = {}) {
                     .catch((err) => rejectTransfer(link, 'ftpUpload: transfer failed', ', fpRemote is not changed')(err))
             },
             size: async (fp) => {
-                let st = await link.client.stat(fp)
-                if (get(st, 'isFile') !== true) {
+                let st = await statRaw(fp)
+                if (!st.isFile()) {
                     throw new Error('not a file')
+                }
+                if (!Number.isInteger(st.size)) { //回覆之屬性未帶大小, 視為取不到大小(非大小不符)
+                    throw new Error('no size in attributes')
                 }
                 return st.size
             },
-            isFile,
+            isFile: (fp) => {
+                return look(fp).then((k) => k === 'file', () => false)
+            },
+            look,
             posixRename: async (fpFrom, fpTo) => {
                 //伺服器未宣告posix-rename@openssh.com擴充者回false, 由上傳流程改用rename
                 if (get(link.client, ['sftp', '_extensions', 'posix-rename@openssh.com']) !== '1') {
@@ -888,13 +907,7 @@ function CoreSFTP(opt = {}) {
                 if (get(errRemove, 'code') === 2) { //SSH_FX_NO_SUCH_FILE
                     return true
                 }
-                //以ssh2之stat判斷, 僅SSH_FX_NO_SUCH_FILE視為不存在(ssh2-sftp-client之stat把一般失敗亦報為不存在)
-                let client = link.client
-                return new Promise((resolve) => {
-                    client.sftp.stat(fp, (err) => {
-                        resolve(get(err, 'code') === 2)
-                    })
-                })
+                return look(fp).then((k) => k === 'absent', () => false)
             },
             abort: () => {
                 dead = true
@@ -956,9 +969,10 @@ function CoreSFTP(opt = {}) {
         //check, 先於任何連線操作
         chkRemoteArg.sftp(fpRemote, 'ftpUpload', 'fpRemote')
 
-        //fpLocal
-        if (!isestr(fpLocal)) {
-            pm.reject(`ftpUpload: invalid fpLocal: must be a non-empty string`)
+        //fpLocal, 須為不含NUL之非空字串(wsemi chkPath, 同download之fpLocal)
+        let msgLocal = chkPath(fpLocal, 'fpLocal')
+        if (msgLocal !== '') {
+            pm.reject(`ftpUpload: ${msgLocal}`)
             return pm
         }
 
@@ -989,8 +1003,15 @@ function CoreSFTP(opt = {}) {
         fileSize = cint(fileSize)
         // console.log('fileSize', fileSize)
 
+        //fpRemote非檔案路徑者不取得連線
+        let msgTarget = uploadViaTemp.chkTarget(fpRemote)
+        if (msgTarget !== '') {
+            pm.reject(msgTarget)
+            return pm
+        }
+
         //fpTarget, 於呼叫時以工作資料夾解析, 其後cwd不影響本次上傳
-        let fpTarget = rpFile(fpRemote)
+        let fpTarget = rp(fpRemote)
 
         //link, 本次上傳固定使用此連線(已中斷者於此重新連線)
         let link = null
@@ -1013,6 +1034,7 @@ function CoreSFTP(opt = {}) {
             fileSize,
             timeLimit,
             optCall,
+            toOpErr,
             genAdapter: (emit) => genUploadAdapter(link, fpLocal, fpRemote, fpTarget, fileSize, cbProcess, emit),
         })
     }

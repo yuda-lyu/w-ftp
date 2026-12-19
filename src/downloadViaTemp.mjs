@@ -10,7 +10,6 @@ import isPidAlive from 'wsemi/src/isPidAlive.mjs'
 import pmRetry from 'wsemi/src/pmRetry.mjs'
 import getTrace from 'wsemi/src/getTrace.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
-import chkPath from 'wsemi/src/chkPath.mjs'
 import genErr from 'wsemi/src/genErr.mjs'
 import genTmpFilePath from 'wsemi/src/genTmpFilePath.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
@@ -75,35 +74,25 @@ function traceOf(optCall) {
 }
 
 
-//descFdTemp, opt.fdDownloadTemp之種類描述(拒絕訊息用, 程式常數)
-let descFdTemp = 'a non-empty string without a NUL character'
-
-
-//isFdTemp, opt.fdDownloadTemp是否有效: 非空字串且不含NUL(判定交wsemi chkPath, 與fs系函數之路徑檢查同一判定)
-function isFdTemp(v) {
-    return chkPath(v, 'opt.fdDownloadTemp') === ''
-}
-
-
 /**
  * 讀取opt.fdDownloadTemp(下載暫存區資料夾), 為寫入目標(本套件於其中建立暫存檔並清除崩潰殘留), 規則R-OPT-03: 未給(undefined、null)用def, 給了而無效(非字串、空字串、包裝物件、含NUL、讀取拋錯)即拒絕, 不改用def;
- * 讀取經呼叫端提供之wsemi getOptReader之rd.strict(只讀一般物件之自有屬性、每鍵只取一次), opt非一般物件或不可讀者拋'invalid opt: must be a readable object'
+ * 讀取與判定經呼叫端提供之wsemi getOptReader之rd.strictPath(只讀一般物件之自有屬性、每鍵只取一次; 判定與fs系函數之路徑檢查同一份), opt非一般物件或不可讀者拋'invalid opt: must be a readable object'
  *
  * @param {Function} rd 輸入wsemi getOptReader回傳之讀取函數
  * @param {String} def 輸入預設資料夾字串(已為絕對路徑或相對路徑皆可)
- * @returns {String} 回傳資料夾絕對路徑字串(相對於當下cwd), 無效拋Error(訊息為固定詞彙, 不含輸入值)
+ * @returns {String} 回傳資料夾絕對路徑字串(相對於當下cwd), 無效拋Error(訊息為wsemi固定詞彙`invalid opt.fdDownloadTemp: must be a non-empty string`或`... must not contain a NUL character`, 不含輸入值)
  */
 function readFdTemp(rd, def) {
-    let v = rd.strict('fdDownloadTemp', undefined, isFdTemp, descFdTemp)
+    let v = rd.strictPath('fdDownloadTemp', undefined)
     return path.resolve(v === undefined ? def : v)
 }
 
 
-//chkFdTemp, 以rd.strict嚴格讀取opt.fdDownloadTemp(單次呼叫), 不拋錯: 回傳{ msg, v }, msg為''代表有效(v為通過檢測之原值, 未給為undefined),
-//  否則msg為`<op>: <固定詞彙>`(`invalid opt.fdDownloadTemp: must be ...`或`invalid opt: must be a readable object`, 皆來自wsemi之程式常數訊息, 不含輸入值)
+//chkFdTemp, 以rd.strictPath嚴格讀取opt.fdDownloadTemp(單次呼叫), 不拋錯: 回傳{ msg, v }, msg為''代表有效(v為通過檢測之原值, 未給為undefined),
+//  否則msg為`<op>: <固定詞彙>`(`invalid opt.fdDownloadTemp: must ...`或`invalid opt: must be a readable object`, 皆來自wsemi之程式常數訊息, 不含輸入值)
 function chkFdTemp(rd, op) {
     try {
-        return { msg: '', v: rd.strict('fdDownloadTemp', undefined, isFdTemp, descFdTemp) }
+        return { msg: '', v: rd.strictPath('fdDownloadTemp', undefined) }
     }
     catch (err) {
         let msg = err.message

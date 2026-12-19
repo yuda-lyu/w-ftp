@@ -8,7 +8,7 @@ import SFTPClient from 'ssh2-sftp-client'
 import WFtp from '../src/WFtp.mjs'
 import fakeSftpServer from './lib/fakeSftpServer.mjs'
 import { assertFile, signal, settleWithin, catchUnhandled } from './lib/dlTestKit.mjs'
-import { leftovers, prepareCase, rejected, msgOf, recorder, genBytes } from './lib/ulTestKit.mjs'
+import { leftovers, prepareCase, rejected, msgOf, failedAs, recorder, genBytes } from './lib/ulTestKit.mjs'
 
 
 //真實WFtp(SFTP)經假SFTP伺服器之上傳: 先寫遠端暫存名、核對大小、改名覆蓋、失敗不留殘檔不毀舊檔、timeLimit生效
@@ -27,6 +27,9 @@ describe('api-sftp-upload-temp', function() {
 
     afterEach(async function() {
         mock.restoreAll()
+        for (let s of srvs) {
+            s.abort() //先由伺服器端以RST中斷仍開啟之連線(不留TIME_WAIT)
+        }
         for (let f of ftps) {
             await settleWithin(f.quit(), 3000) //防懸置: 連線卡住時由srv.close斷開客戶端
         }
@@ -376,7 +379,7 @@ describe('api-sftp-upload-temp', function() {
         })
         let rec = recorder()
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin', null, { onTrace: rec.onTrace }), '大小不符')
-        assert.strict.deepEqual(e, 'ftpUpload: uploaded size[4997] does not match local size[5000], fpRemote is not changed')
+        failedAs(e, 'ftpUpload: uploaded size[4997] does not match local size[5000] (SIZE_MISMATCH), fpRemote is not changed', 'SIZE_MISMATCH')
         assertOldKept(c, '大小不符')
         assert.ok(rec.evs.some((v) => v.type === 'verify' && v.ok === false && v.size === 4997 && v.sizeLocal === 5000))
         assert.strict.deepEqual(srv.ops.filter((o) => o.op.indexOf('rename') >= 0), [], '未改名')
@@ -390,8 +393,180 @@ describe('api-sftp-upload-temp', function() {
             },
         })
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '取不到大小')
-        assert.ok(/^ftpUpload: can not get the size of the uploaded temporary file \([A-Z_0-9]+\), fpRemote is not changed$/.test(e), msgOf(e))
+        //code為伺服器回覆之SFTP狀態碼(SSH_FX_FAILURE為4), 不得被改寫成「不存在」
+        failedAs(e, 'ftpUpload: can not get the size of the uploaded temporary file (4), fpRemote is not changed', 4)
+        assert.strict.deepEqual(e.errOrigin.code, 4, 'errOrigin為查詢大小之原錯誤')
         assertOldKept(c, '取不到大小')
+    })
+
+    it('STAT回覆無大小屬性: 視為取不到大小(非大小不符), 暫存已刪, 舊目標不變', async function() {
+        let c = prepareCase(fdBase, 'noattr')
+        let { ftp } = await connect(c, {
+            hooks: {
+                attrs: (a, p) => {
+                    if (p.endsWith('.part')) {
+                        delete a.size
+                    }
+                    return a
+                },
+            },
+        })
+        let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '無大小')
+        failedAs(e, 'ftpUpload: can not get the size of the uploaded temporary file (UNKNOWN), fpRemote is not changed', 'UNKNOWN')
+        assert.ok(String(e.errOrigin.message).includes('no size'), 'errOrigin指出回覆未帶大小')
+        assertOldKept(c, '無大小')
+    })
+
+    it('傳輸完成後、核對大小前連線已關閉: 以CLOSED失敗(非大小不符), 重新連線清除暫存, 舊目標不變', async function() {
+        let c = prepareCase(fdBase, 'closed-before-stat')
+        let sc = null
+        let connectReal = SFTPClient.prototype.connect
+        mock.method(SFTPClient.prototype, 'connect', function(...args) {
+            sc = this
+            return connectReal.apply(this, args)
+        })
+        let { ftp } = await connect(c)
+        let rec = recorder()
+        let onTrace = (ev) => {
+            if (ev.type === 'transfer') {
+                sc.sftp = undefined //比照ssh2-sftp-client於連線關閉時之處置(其utils.js之監聽)
+            }
+            rec.onTrace(ev)
+        }
+        let e = await rejected(ftp.upload(c.fpLocal, './t.bin', null, { onTrace }), '核對前斷線')
+        failedAs(e, 'ftpUpload: can not get the size of the uploaded temporary file (CLOSED), fpRemote is not changed', 'CLOSED')
+        assert.strict.deepEqual(e.errOrigin.message, 'connection closed')
+        assertOldKept(c, '核對前斷線')
+    })
+
+    it('改名被拒後查詢目標時斷線: 不搬走舊目標, reject「目標未改」', async function() {
+        let c = prepareCase(fdBase, 'isfile-drop', { size: 5000 })
+        let dropped = false
+        let { srv, ftp } = await connect(c, {
+            posixRename: false,
+            hooks: {
+                STAT: ({ client, path: p, respond }) => {
+                    if (!dropped && p.endsWith('/t.bin')) {
+                        dropped = true
+                        client.end()
+                        return
+                    }
+                    respond()
+                },
+            },
+        })
+        let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '查詢斷線')
+        assert.ok(e instanceof Error && /^ftpUpload: can not rename the temporary file to fpRemote \([A-Z_0-9]+\), fpRemote is not changed$/.test(e.message), msgOf(e))
+        assert.strict.deepEqual(dropped, true)
+        assert.strict.deepEqual(srv.ops.filter((o) => o.op === 'rename' && String(o.to).endsWith('.old')), [], '舊目標未改暫名')
+        assertOldKept(c, '查詢斷線')
+    })
+
+    it('刪舊暫名被拒後查詢時斷線: 不認定已清除, reject沿用刪除被拒之code', async function() {
+        let c = prepareCase(fdBase, 'old-query-drop', { size: 5000 })
+        let { ftp } = await connect(c, {
+            posixRename: false,
+            hooks: {
+                REMOVE: ({ path: p, respond, deny }) => (p.endsWith('.old') ? deny() : respond()),
+                STAT: ({ client, path: p, respond }) => (p.endsWith('.old') ? client.end() : respond()),
+            },
+        })
+        let rec = recorder()
+        let e = await rejected(ftp.upload(c.fpLocal, './t.bin', null, { onTrace: rec.onTrace }), '查詢斷線')
+        failedAs(e, 'ftpUpload: fpRemote is updated, but can not remove the old file kept under a temporary name in the same folder (3)', 3)
+        assert.strict.deepEqual(rec.evs.filter((v) => v.type === 'temp' && v.kind === 'old').map((v) => v.ok), [false])
+        assertFile(c.fpSrv, c.fresh, '目標已更新')
+    })
+
+    it('刪暫存被拒而暫存實已不存在(STAT回不存在): 不加殘檔後綴', async function() {
+        let c = prepareCase(fdBase, 'part-gone')
+        let { ftp } = await connect(c, {
+            hooks: {
+                statSize: (size, p) => (p.endsWith('.part') ? size + 1 : size),
+                REMOVE: ({ path: p, deny }) => {
+                    fs.unlinkSync(`${c.fdSrv}/${p.replace(/^\.?\//, '')}`)
+                    deny()
+                },
+            },
+        })
+        let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '暫存已不存在')
+        failedAs(e, 'ftpUpload: uploaded size[100001] does not match local size[100000] (SIZE_MISMATCH), fpRemote is not changed', 'SIZE_MISMATCH')
+        assertOldKept(c, '暫存已不存在')
+    })
+
+    it('刪暫存被拒後查詢時斷線: 不認定已清除, 訊息加殘檔後綴', async function() {
+        let c = prepareCase(fdBase, 'part-query-drop')
+        let n = 0
+        let { ftp } = await connect(c, {
+            hooks: {
+                statSize: (size, p) => (p.endsWith('.part') ? size + 1 : size),
+                REMOVE: ({ deny }) => deny(),
+                STAT: ({ client, path: p, respond }) => {
+                    if (p.endsWith('.part') && ++n > 1) {
+                        client.end()
+                        return
+                    }
+                    respond()
+                },
+            },
+        })
+        let rec = recorder()
+        let e = await rejected(ftp.upload(c.fpLocal, './t.bin', null, { onTrace: rec.onTrace }), '查詢斷線')
+        failedAs(e, 'ftpUpload: uploaded size[100001] does not match local size[100000] (SIZE_MISMATCH), fpRemote is not changed, can not remove the remote temporary file', 'SIZE_MISMATCH')
+        assert.strict.deepEqual(rec.evs.filter((v) => v.type === 'temp' && v.kind === 'part').map((v) => v.ok), [false])
+        assertFile(c.fpSrv, c.old, '舊目標不變')
+    })
+
+    //swapFinal, posixRename:false之交換中第二次改名(暫存改為目標, 此時目標不存在)時執行act(from)後斷線(不回覆); statFail(path)為true之STAT回失敗
+    let swapFinal = (c, act, statFail = () => false) => ({
+        RENAME: ({ client, from, to, respond }) => {
+            if (from.endsWith('.part') && to === './t.bin' && !fs.existsSync(c.fpSrv)) {
+                act(from)
+                client.end()
+                return
+            }
+            respond()
+        },
+        STAT: ({ path: p, respond, fail }) => (statFail(p) ? fail() : respond()),
+    })
+
+    let reKept = /^ftpUpload: can not rename the temporary file to fpRemote \([A-Z_0-9]+\), fpRemote may or may not be updated, the old file of fpRemote is kept under a temporary name in the same folder$/
+
+    it('交換第二次改名未執行而他人寫入等長之目標: 舊檔暫名保留舊內容(不刪), 訊息明示', async function() {
+        let c = prepareCase(fdBase, 'other-writer', { size: 5000 })
+        let other = genBytes(5000, 99)
+        let { ftp } = await connect(c, { posixRename: false, hooks: swapFinal(c, () => fs.writeFileSync(c.fpSrv, other)) })
+        let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '他人寫入')
+        assert.ok(e instanceof Error && reKept.test(e.message), msgOf(e))
+        assertFile(c.fpSrv, other, '目標為他人內容')
+        let left = leftovers(c.fdSrv)
+        assert.strict.deepEqual(left.map((v) => path.extname(v)), ['.old'])
+        assertFile(`${c.fdSrv}/${left[0]}`, c.old, '舊檔暫名保留舊內容')
+    })
+
+    it('交換第二次改名已執行但回覆遺失, 舊檔暫名之STAT失敗: 訊息明示舊檔仍以暫名保留', async function() {
+        let c = prepareCase(fdBase, 'old-query-fail', { size: 5000 })
+        let act = (from) => fs.renameSync(`${c.fdSrv}/${from.replace(/^\.\//, '')}`, c.fpSrv)
+        let { ftp } = await connect(c, { posixRename: false, hooks: swapFinal(c, act, (p) => p.endsWith('.old')) })
+        let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '查詢失敗')
+        assert.ok(e instanceof Error && reKept.test(e.message), msgOf(e))
+        assertFile(c.fpSrv, c.fresh, '目標為新內容')
+        assert.strict.deepEqual(leftovers(c.fdSrv).map((v) => path.extname(v)), ['.old'])
+    })
+
+    it('fpRemote非檔案路徑: 不等待連線即reject(取得連線之前判定)', async function() {
+        let c = prepareCase(fdBase, 'badpath-pending')
+        let srv = await fakeSftpServer({ fdRoot: c.fdSrv, hooks: { AUTH: () => new Promise(() => {}) } }) //認證不回覆, 連線停在進行中
+        srvs.push(srv)
+        let ftp = WFtp({ transportation: 'SFTP', hostname: '127.0.0.1', port: srv.port, username: 'u1', password: 'p1', timeLimit: 3000 })
+        ftps.push(ftp)
+        ftp.conn().catch(() => {})
+        for (let bad of ['dir/', 'a/.', '..']) {
+            let r = await settleWithin(ftp.upload(c.fpLocal, bad), 1500)
+            assert.ok(r.settled && !r.ok, `${bad}: 須不等連線即reject`)
+            assert.strict.deepEqual(r.err, 'ftpUpload: fpRemote is not a file path, fpRemote is not changed')
+        }
+        assert.strict.deepEqual(srv.ops, [])
     })
 
     it('傳輸期間本機檔大小改變: reject, 暫存已刪, 舊目標不變', async function() {
@@ -409,7 +584,7 @@ describe('api-sftp-upload-temp', function() {
             },
         })
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '本機改變')
-        assert.strict.deepEqual(e, 'ftpUpload: fpLocal was changed during upload, fpRemote is not changed')
+        failedAs(e, 'ftpUpload: fpLocal was changed during upload (LOCAL_CHANGED), fpRemote is not changed', 'LOCAL_CHANGED')
         assertOldKept(c, '本機改變')
     })
 
@@ -433,7 +608,7 @@ describe('api-sftp-upload-temp', function() {
         let c = prepareCase(fdBase, 'norename')
         let { ftp } = await connect(c, { hooks: { RENAME: ({ deny }) => deny() } })
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '不允許改名')
-        assert.strict.deepEqual(e, 'ftpUpload: can not rename the temporary file to fpRemote (3), fpRemote is not changed')
+        failedAs(e, 'ftpUpload: can not rename the temporary file to fpRemote (3), fpRemote is not changed', 3)
         assertOldKept(c, '不允許改名')
     })
 
@@ -446,7 +621,7 @@ describe('api-sftp-upload-temp', function() {
             },
         })
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '交換失敗')
-        assert.strict.deepEqual(e, 'ftpUpload: can not rename the temporary file to fpRemote (3), fpRemote is not changed')
+        failedAs(e, 'ftpUpload: can not rename the temporary file to fpRemote (3), fpRemote is not changed', 3)
         assertOldKept(c, '交換失敗')
     })
 
@@ -467,7 +642,7 @@ describe('api-sftp-upload-temp', function() {
             },
         })
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '交換斷線')
-        assert.ok(/^ftpUpload: can not rename the temporary file to fpRemote \([A-Z_0-9]+\), fpRemote may or may not be updated$/.test(e), msgOf(e))
+        assert.ok(e instanceof Error && /^ftpUpload: can not rename the temporary file to fpRemote \([A-Z_0-9]+\), fpRemote may or may not be updated$/.test(e.message), msgOf(e))
         assertOldKept(c, '交換斷線')
         await reuse(ftp, c)
     })
@@ -516,7 +691,7 @@ describe('api-sftp-upload-temp', function() {
         })
         let rec = recorder()
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin', null, { onTrace: rec.onTrace }), '改短', 10000)
-        assert.strict.deepEqual(e, 'ftpUpload: fpLocal was changed during upload, fpRemote is not changed')
+        failedAs(e, 'ftpUpload: fpLocal was changed during upload (LOCAL_CHANGED), fpRemote is not changed', 'LOCAL_CHANGED')
         assert.ok(!rec.evs.some((v) => v.type === 'timeout'))
         assertOldKept(c, '改短')
     })
@@ -527,7 +702,7 @@ describe('api-sftp-upload-temp', function() {
         fs.writeFileSync(`${c.fdSrv}/t.bin/keep.txt`, 'k')
         let { ftp } = await connect(c, { posixRename: false })
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '目標為資料夾')
-        assert.ok(e.startsWith('ftpUpload: can not rename the temporary file to fpRemote ('), e)
+        assert.ok(e instanceof Error && e.message.startsWith('ftpUpload: can not rename the temporary file to fpRemote ('), msgOf(e))
         assert.strict.deepEqual(fs.readFileSync(`${c.fdSrv}/t.bin/keep.txt`, 'utf8'), 'k')
         assert.strict.deepEqual(leftovers(c.fdSrv), [])
     })
@@ -540,7 +715,7 @@ describe('api-sftp-upload-temp', function() {
         })
         let rec = recorder()
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin', null, { onTrace: rec.onTrace }), '刪舊暫名失敗')
-        assert.strict.deepEqual(e, 'ftpUpload: fpRemote is updated, but can not remove the old file kept under a temporary name in the same folder')
+        failedAs(e, 'ftpUpload: fpRemote is updated, but can not remove the old file kept under a temporary name in the same folder (3)', 3)
         assertFile(c.fpSrv, c.fresh, '目標已更新')
         let left = leftovers(c.fdSrv)
         assert.strict.deepEqual(left.length, 1)
@@ -558,7 +733,7 @@ describe('api-sftp-upload-temp', function() {
         })
         let rec = recorder()
         let e = await rejected(ftp.upload(c.fpLocal, './t.bin', null, { onTrace: rec.onTrace }), '刪暫存失敗')
-        assert.ok(e.endsWith('fpRemote is not changed, can not remove the remote temporary file'), e)
+        failedAs(e, 'ftpUpload: uploaded size[100001] does not match local size[100000] (SIZE_MISMATCH), fpRemote is not changed, can not remove the remote temporary file', 'SIZE_MISMATCH')
         assertFile(c.fpSrv, c.old, '舊目標不變')
         assert.ok(rec.evs.some((v) => v.type === 'temp' && v.kind === 'part' && v.ok === false))
         assert.ok(!rec.evs.some((v) => v.type === 'reconnect'), '伺服器回應之拒絕不重新連線')
@@ -741,7 +916,7 @@ describe('api-sftp-upload-temp', function() {
         })
         let rec = recorder()
         let e = await rejected(ftp.syncToRemote(fdUp, '.', null, { onTrace: rec.onTrace }), 'sync失敗')
-        assert.strict.deepEqual(e, 'ftpUpload: uploaded size[1001] does not match local size[1002], fpRemote is not changed')
+        failedAs(e, 'ftpUpload: uploaded size[1001] does not match local size[1002] (SIZE_MISMATCH), fpRemote is not changed', 'SIZE_MISMATCH')
         assertFile(`${c.fdSrv}/a.bin`, genBytes(1001, 1), '已上傳者保留')
         assertFile(`${c.fdSrv}/b.bin`, genBytes(11, 9), '失敗者維持舊檔')
         assert.strict.deepEqual(fs.existsSync(`${c.fdSrv}/c.bin`), false, '其後不上傳')

@@ -76,7 +76,7 @@ let versionWithPosixRename = (() => {
  * @param {Function} [opt.hooks.REMOVE] 輸入REMOVE攔截函數，收到{ client, path, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
  * @param {Function} [opt.hooks.AUTH] 輸入認證攔截函數，收到{ method, n }(n為第幾條連線，自1起)；回傳false即拒絕認證(模擬重新連線被拒)，回傳Promise則待其resolve後照原版處理(模擬認證停滯)
  * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、操作紀錄陣列ops、全部請求紀錄陣列reqs、目前連線數函數nClient、累計連線數函數nAccept、
- *  伺服器主動斷線函數dropClients(待各客戶端連線關閉後resolve)、等待連線數降至n之函數waitClients(n)與關閉伺服器函數close
+ *  伺服器主動斷線函數dropClients(待各客戶端連線關閉後resolve)、等待連線數降至n之函數waitClients(n)、案末以RST中斷現有連線之函數abort與關閉伺服器函數close
  */
 let fakeSftpServer = async(opt = {}) => {
 
@@ -555,6 +555,13 @@ let fakeSftpServer = async(opt = {}) => {
         srv.listen(port, '127.0.0.1', resolve)
     })
 
+    //abort, 以RST中斷現有之客戶端連線(僅供案末收尾, 須於客戶端quit之前呼叫): 正常關閉之TCP連線於主動關閉端留一個TIME_WAIT, RST不留
+    let abort = () => {
+        for (let c of clients) {
+            c._sock.resetAndDestroy()
+        }
+    }
+
     //close, 先斷開仍連線之客戶端, 否則server.close等待其結束
     let close = async() => {
         for (let c of clients) {
@@ -590,6 +597,7 @@ let fakeSftpServer = async(opt = {}) => {
         nAccept: () => nAccept,
         dropClients,
         waitClients,
+        abort,
         close,
     }
 }

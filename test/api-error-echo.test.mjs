@@ -120,6 +120,12 @@ describe('api-error-echo', function() {
                 }
             })
 
+            it('upload之fpLocal含NUL: 以固定訊息reject(判定同download之fpLocal, wsemi chkPath), 不回顯路徑', async function() {
+                for (let v of [`${c.fdLocal}/${SECRET}\0.bin`, '\0']) {
+                    assert.strict.deepEqual(await outcome(() => ftp.upload(v, 't.bin')), 'ftpUpload: invalid fpLocal: must not contain a NUL character')
+                }
+            })
+
             it('upload之fpLocal不存在或為資料夾: 不回顯路徑', async function() {
                 for (let v of [`${c.fdLocal}/${SECRET}.none`, c.fdLocal]) {
                     assert.strict.deepEqual(await outcome(() => ftp.upload(v, 't.bin')), 'ftpUpload: fpLocal is not a file')

@@ -9,15 +9,17 @@ describe('unit-error-messages', function() {
 
     //allowed, 各檔可內插之運算式原文: common為全部檔案, perFile為僅該檔(同名變數於他檔可能是輸入值)
     let common = [
-        'op', 'code', 'limit', 'timeLimit', 'msg', 'note', 'msgTimeout', 'sfxResidue', 'ok ? \'\' : sfxResidue',
-        'size', 'fileSize', 'sizeRemote', 'codeOf(err)', 'codeOfRemote(err)',
+        'op', 'code', 'limit', 'timeLimit', 'msg', 'msgTimeout', 'sfxResidue',
+        'size', 'fileSize', 'sizeRemote', 'codeOf(err)',
     ]
     let perFile = {
-        'CoreFTP.mjs': ['name'], //FTP指令名
+        'CoreFTP.mjs': ['name', 'msgLocal'], //FTP指令名; msgLocal為wsemi chkPath之固定訊息
+        'CoreSFTP.mjs': ['msgLocal'],
         'chkRemoteArg.mjs': ['name'], //參數名
         'ftpSyncToLocal.mjs': ['fileLocal.size', 'fileRemote.size'], //同步結果之reason欄(資料), 只含觀測之大小
         'ftpSyncToRemote.mjs': ['fileLocal.size', 'fileRemote.size'],
         'genOpErr.mjs': ['tail'], //固定詞彙: 呼叫端傳入之字面量後綴(如', fpLocal is not changed')
+        'uploadViaTemp.mjs': ['note', 'sfx', 'sfxNote', 'state'], //固定詞彙: note、state為固定訊息片段, sfxNote由note組成, sfx為sfxResidue或空字串
     }
 
     //walk, 深度優先走訪AST, visit(node, inMessage): inMessage表該節點位於reject、throw、new Error之引數內

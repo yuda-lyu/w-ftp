@@ -1,3 +1,4 @@
+import assert from 'assert'
 import fs from 'fs'
 import path from 'path'
 import { genBytes, recorder, settleWithin } from './dlTestKit.mjs'
@@ -101,4 +102,21 @@ function msgOf(e) {
 }
 
 
-export { leftovers, prepareCase, rejected, msgOf, recorder, genBytes, settleWithin }
+/**
+ * 斷言上傳失敗之reject值為Error(與傳輸錯誤同形, 規則R-MSG-02): message為`<固定詞彙> (<code>)<後綴>`, 帶code與errOrigin
+ *
+ * @param {*} e 輸入reject值
+ * @param {String} message 輸入期望訊息
+ * @param {Number|String} code 輸入期望code
+ * @param {String} [label=''] 輸入斷言說明
+ * @returns {Error} 回傳e
+ */
+function failedAs(e, message, code, label = '') {
+    assert.ok(e instanceof Error, `${label}須為Error(${typeof e}: ${String(e)})`)
+    assert.strict.deepEqual([e.message, e.code], [message, code], label)
+    assert.ok('errOrigin' in e, `${label}須帶errOrigin`)
+    return e
+}
+
+
+export { leftovers, prepareCase, rejected, msgOf, failedAs, recorder, genBytes, settleWithin }

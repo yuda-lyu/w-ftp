@@ -31,7 +31,7 @@ import path from 'path'
  * @param {Boolean} [opt.renameOverwrite=true] 輸入RNTO於目標已存在時是否覆蓋布林值，false比照拒絕覆蓋之伺服器回553，預設true
  * @param {Function} [opt.hooks.RESOLVE] 輸入客戶端路徑解析函數，收到客戶端路徑字串，回傳字串即以該實體路徑取代原版解析(供模擬回報任意名稱之伺服器仍能供應其內容)，回傳非字串照原版
  * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、指令紀錄陣列cmds、目前控制連線數函數nControl、累計控制連線數函數nAccept、
- *  伺服器主動關閉控制連線之函數dropControls({ how: '421'|'end'|'reset' }, 待各控制socket於伺服器端關閉後resolve)、等待控制連線數降至n之函數waitControls(n)與關閉伺服器函數close
+ *  伺服器主動關閉控制連線之函數dropControls({ how: '421'|'end'|'reset' }, 待各控制socket於伺服器端關閉後resolve)、等待控制連線數降至n之函數waitControls(n)、案末以RST中斷現有連線之函數abort與關閉伺服器函數close
  */
 let fakeFtpServer = async (opt = {}) => {
 
@@ -506,6 +506,13 @@ let fakeFtpServer = async (opt = {}) => {
         srv.listen(port, '127.0.0.1', resolve)
     })
 
+    //abort, 以RST中斷現有之控制與數據連線(僅供案末收尾, 須於客戶端quit之前呼叫): 正常關閉之TCP連線於主動關閉端留一個TIME_WAIT, RST不留
+    let abort = () => {
+        for (let s of sockets) {
+            s.resetAndDestroy()
+        }
+    }
+
     //close, 強制銷毀殘留socket(stall模式之半開socket不銷毀會使mocha無法結束)
     let close = async () => {
         for (let s of sockets) {
@@ -528,6 +535,7 @@ let fakeFtpServer = async (opt = {}) => {
         waitControls,
         nData: () => dataSockets.size,
         waitData,
+        abort,
         close,
     }
 }
