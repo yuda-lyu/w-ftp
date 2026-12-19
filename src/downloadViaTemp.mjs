@@ -13,6 +13,7 @@ import getOptReader from 'wsemi/src/getOptReader.mjs'
 import genErr from 'wsemi/src/genErr.mjs'
 import genTmpFilePath from 'wsemi/src/genTmpFilePath.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
+import strleft from 'wsemi/src/strleft.mjs'
 
 
 //fdTempDefault, 下載暫存區之預設資料夾(相對於建構WFtp時之cwd)
@@ -143,16 +144,9 @@ function syncOptOf(opt, op = null) {
 }
 
 
-//tempStem, 取暫存檔名之基底(目標檔名): 不超過max位元組者原樣使用, 否則以碼點為單位截短
+//tempStem, 取暫存檔名之基底(目標檔名): 不超過max位元組者原樣使用, 否則以碼點為單位截短(wsemi之strleft以opt.byUtf8Bytes取UTF-8位元組數不超過max之最長前段); 呼叫端之max為nStemBytes或nStemBytes-1, 遠大於單一碼位之4位元組, 故截短後不為空
 function tempStem(name, max = nStemBytes) {
-    if (Buffer.byteLength(name, 'utf8') <= max) {
-        return name
-    }
-    let cs = Array.from(name)
-    while (cs.length > 1 && Buffer.byteLength(cs.join(''), 'utf8') > max) {
-        cs.pop()
-    }
-    return cs.join('')
+    return strleft(name, max, { byUtf8Bytes: true })
 }
 
 

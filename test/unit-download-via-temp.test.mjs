@@ -731,6 +731,42 @@ describe('unit-download-via-temp', function() {
             assert.strict.ok(namesStage[0].startsWith(`${'b'.repeat(150)}.`), `目標同資料夾暫存名之基底上限150位元組: ${namesStage}`)
         })
 
+        //refStem, 新舊對拍之參考算法(改版前之自寫實作): 不超過max位元組者原樣, 否則逐碼點自尾端移除(至少留1碼點)
+        let refStem = (name, max) => {
+            if (Buffer.byteLength(name, 'utf8') <= max) {
+                return name
+            }
+            let cs = Array.from(name)
+            while (cs.length > 1 && Buffer.byteLength(cs.join(''), 'utf8') > max) {
+                cs.pop()
+            }
+            return cs.join('')
+        }
+
+        it('暫存名基底截短(tempStem)逐值同改版前之逐碼點算法(規則R-DL-04、R-UL-01): 上限149、150(預設)與各字元類之恰等於上限、上限±1、孤立代理碼元、組合字元、極長', function() {
+            //各字元類以ASCII補齊至位元組數149±2, 界線分別落在尾端與多位元組字元上
+            let names = ['', 'a', '中'.repeat(50), '中'.repeat(1000), 'a'.repeat(1000), '👨‍👩‍👧'.repeat(20)]
+            for (let u of ['a', '中', '𠮷', '😀', '\uD800', '\uDC00', 'é', '‍']) {
+                for (let target of [147, 148, 149, 150, 151, 152]) {
+                    let k = Math.floor(target / Buffer.byteLength(u))
+                    let pad = target - k * Buffer.byteLength(u)
+                    names.push(u.repeat(k) + 'a'.repeat(pad), 'a'.repeat(pad) + u.repeat(k))
+                }
+            }
+            let nCut = 0
+            for (let name of names) {
+                for (let max of [149, 150]) {
+                    let exp = refStem(name, max)
+                    if (exp !== name) {
+                        nCut++
+                    }
+                    assert.strict.equal(downloadViaTemp.tempStem(name, max), exp, `max=${max} name=${JSON.stringify(name.slice(0, 8))}… bytes=${Buffer.byteLength(name)}`)
+                }
+                assert.strict.equal(downloadViaTemp.tempStem(name), refStem(name, 150), `預設上限 name=${JSON.stringify(name.slice(0, 8))}…`)
+            }
+            assert.strict.ok(nCut > 50, `須有足量之截短案(實際${nCut})`)
+        })
+
         it('保留暫存檔名失敗: 連續遇名稱已存在(EEXIST)至多嘗試5次即reject; 遇其他錯誤(EACCES)不重試; 皆不呼叫傳輸函數, 舊檔不動', async function() {
             let fp = prepOut('u13')
             let openReal = fs.openSync
