@@ -1089,7 +1089,7 @@ finally {
 ```
 
 ## Breaking changes
-Next release after 1.0.112:
+Version 1.0.113:
 
 * **FTP `quit()` resolves `'ok'`**, like SFTP. It used to resolve the object of the server reply (`{ code, text, isMark, isError }`), whose text can contain whatever the server writes, for example the account name. Code that read `code` or `text` from it must drop that.
 * **The failures of an upload that come after the transfer are now `Error` objects** like the other transfer errors (see *Errors* under *Connection behavior*), not strings: the size check (`err.code` is `'SIZE_MISMATCH'`), a local file whose size changed during the upload (`'LOCAL_CHANGED'`), a size query or a rename that fails, and a temporary or old file that cannot be deleted. The messages now carry the code, for example `ftpUpload: uploaded size[4997] does not match local size[5000] (SIZE_MISMATCH), fpRemote is not changed`. Code that compared these values with a string must compare `err.message` or, better, `err.code`. An FTP upload whose control connection drops before the transfer starts now also rejects with that error form (it used to reject with the FTP library's own error).
@@ -1101,7 +1101,7 @@ Next release after 1.0.112:
 * **`upload` rejects a `fpRemote` that is not a file path before connecting**, with the same message as before (it used to acquire or re-establish the connection first).
 * **`upload` rejects an `fpLocal` that contains `NUL`** with `ftpUpload: invalid fpLocal: must not contain a NUL character` (it used to say `ftpUpload: fpLocal is not a file`).
 
-Next release after 1.0.110:
+Version 1.0.111:
 
 * **Errors from the server, the SFTP/FTP library and the local file system are `Error` objects with fixed messages** (see *Errors* under *Connection behavior*). They used to be passed through with their original text, which may include remote and local paths (e.g. an SFTP `ls` of a missing folder, a full disk during `download`). Code that matched that text must use `err.code` or `err.errOrigin` instead; `err.code` is unchanged for server replies.
 * **SFTP `cwd` of a missing or non-folder path** rejects with `ftpCwd: invalid fpRemote: must be an existing folder` (it was `ftpCwd: can not change the working directory, fpRemote is not a folder`).
@@ -1112,11 +1112,11 @@ Next release after 1.0.110:
 * **`download` into a file name containing `:` on Windows no longer leaves a stray file in `fdDownloadTemp`**: it is still transferred and then rejected while moving (`ftpDownload: can not move the downloaded file to fpLocal (EINVAL), fpLocal is not changed`).
 * **`ls` takes a non-empty primitive string or nothing.** A number, boolean, array, object (also one with a `toString`) or `String` wrapper, and an empty string, now reject with `ftpLs: invalid fdRemote: must be a non-empty string` before anything is sent. FTP used to convert such a value to a string (`ls(2024)` listed folder `2024`); pass `'2024'`. `undefined` and `null` mean `'.'` on both protocols (`ls(null)` used to fail on SFTP).
 
-Next release after 1.0.102:
+Version 1.0.103:
 
 * **Node.js 22.12 or later is required** (see *Installation*). `ssh2-sftp-client` was raised from `^12.1.1` to `^13.0.1`, and installing now also brings `@types/ssh2` and `@types/node` as runtime dependencies. The new version fixes a path traversal in that library's `downloadDir()` (GHSA-325f-j7f9-hxww). This package does not call `downloadDir()`, and `syncToLocal` already checked every name the server reports (see *Names reported by the server*), so the names it accepts and the API of this package are unchanged.
 
-Next release after 1.0.99:
+Version 1.0.100:
 
 * **A required remote path that is not given is now rejected.** `syncToRemote(fdLocal)` without `fdRemote` used to upload every local file into the server's current folder (silently, whenever that folder had no sub-folders or `levelLimit` was `1`, overwriting files of the same name) and report success; `syncToLocal` without `fdRemote` listed the current folder. Now `fdRemote` of `syncToLocal` and `syncToRemote` and `fpRemote` of `cwd`, `stat`, `isFile`, `isFolder` and `mkdir` reject when they are `undefined`, `null`, an empty string or not a string (`ftpSyncToRemote: invalid fdRemote: must be a non-empty string`, `ftpStat: invalid fpRemote: ...`, ...), before anything is sent or created locally. FTP `stat()`/`isFile()`/`isFolder()` used to send a bare `MLST` and answer for the current folder, FTP `cwd()` sent a bare `CWD`, and SFTP `stat()` resolved an error object. To use the current folder pass `'.'`. SFTP `cwd` rejected a missing path before too, but its message changes from `ftpCwd: fpRemote is not an effective string` to `ftpCwd: invalid fpRemote: must be a non-empty string`. **A path that is not a string is now rejected on FTP too**, without being converted (a number, an array, an object with a `toString` or a `String` wrapper used to be turned into a string once and sent, so `syncToRemote(local, 2024)` and `cwd(2024)` worked on FTP; pass `'2024'`); SFTP already required a string. **`mkdir` with a missing or non-string path now rejects** (`ftpMkdir: invalid fpRemote: must be a non-empty string`) instead of resolving `'ok'` without doing anything (an array or number used to be converted on FTP and the folders were created). `ls` keeps its default `'.'` and, on FTP, its conversion of a non-string path. See *Path and argument safety*.
 * **FTP: a `SIZE` reply that is not a non-negative integer now counts as "size unknown".** `stat()` returns `size: 0` with a string `rsize.err` (the same shape as when the server refuses `SIZE`) instead of reading, for example, `213 abc` as size `0`, and `download` rejects with `ftpDownload: can not get the size of file fpRemote` before transferring. Code that read `size` from such a reply must check `rsize.err`.
@@ -1124,19 +1124,19 @@ Next release after 1.0.99:
 * **An error thrown by the `cbProcess` of `download` and `syncToLocal` no longer aborts the process** (it used to become an uncaught exception inside the socket or SFTP callback); like uploads, it is ignored and the transfer continues. **A `cbProcess` that returns a rejected promise** (an `async` function that throws, `Promise.reject(...)`, a thenable whose `then` throws) is ignored the same way in `download`, `upload`, `syncToLocal` and `syncToRemote`: it used to become an unhandled rejection, which stops a Node.js process by default.
 * **On Linux and macOS, `syncToRemote` no longer reads a backslash in a local file name as a folder separator.** A local file `a\b.txt` used to be compared with, and uploaded to, the remote path `a/b.txt` (creating a folder `a`, and uploading again on every run); it is now handled as the single name `a\b.txt`. Windows is unchanged.
 
-Next release after 1.0.96:
+Version 1.0.97:
 
 * **Times with a historical offset that is not a multiple of 15 minutes now name the exact instant.** `mtime` (FTP `ls` and `stat`) and `atime`/`mtime` (SFTP `ls` and `stat`) are formatted by `date2str` of [wsemi](https://github.com/yuda-lyu/wsemi): the offset is rounded to the nearest minute instead of to 15 minutes, and the clock fields follow that offset. This only affects hosts whose time zone had such an offset at that time, such as local mean time (mostly before 1972; `Pacific/Kiritimati` until October 1979): on a New York host, `1850-01-01T00:00:00Z` used to come out as `1849-12-31T19:03:58-05:00` (nearly 4 minutes off) and is now `1849-12-31T19:04:00-04:56`. Current offsets are all multiples of 15 minutes, so current times are unchanged.
 * `wsemi` 1.9.98 or later is required. The package no longer imports `dayjs`, and the built file in `dist` no longer contains it.
 
-Next release after 1.0.95:
+Version 1.0.96:
 
 * **FTP `stat()`: a `MLST` `modify` value (`YYYYMMDDHHmmss[.sss]`, RFC 3659) is now read as the UTC time it is**, without going through the host's local time. `mtime` used to be wrong when that UTC clock time does not exist in the host time zone (shifted by the daylight saving gap, or by a whole day for a day the zone skipped), and years `0000`–`0099` came out as `1900`–`1999`. A leap second (`23:59:60`) counts as the next second.
 * **A time that cannot be read is now `''`**, like `mtime` when the server sends no `modify`: a `modify` value in another form or with fields outside their range (it used to roll over to another time, or give `'Invalid Date'`), SFTP `atime`/`mtime` when the server reports no times (used to be `'Invalid Date'`), and a time whose local year is outside `0000`–`9999`. Code that checked for `'Invalid Date'` must check for `''`.
 * **FTP: `MLST` facts follow RFC 3659**: fact names and the `type` value are case-insensitive (`Type=File` is a file), `type` and `modify` are found in any position (a `modify` listed first used to be missed), facts repeated with different values are ignored, and the path name is never read as a fact. This changes `stat`, `isFile`, `isFolder`, `download` and the folder checks made by `upload` for servers that use upper case or other orders.
 * `dayjs` is no longer listed in the dependencies of this package; it is installed through `wsemi`.
 
-Next release after 1.0.92:
+Version 1.0.93:
 
 * **`fdDownloadTemp` is a write target and is no longer replaced by a default when it is invalid.** `WFtp({ fdDownloadTemp })` with a given but invalid value (not a string, an empty string, a string containing `NUL`, a getter that throws) now throws `invalid opt.fdDownloadTemp: must be a non-empty string without a NUL character`; `download(..., { fdDownloadTemp })` and `syncToLocal(..., { fdDownloadTemp })` reject with the same text prefixed by `ftpDownload: ` or `ftpSyncToLocal: `, before any local folder is created and before anything is sent. They used to fall back to the instance folder or `./_wftpDownloadTemp` silently. `undefined` and `null` still mean "not given".
 * **`download` and `syncToLocal` reject an options argument that is not a plain object** (a function, an array, a class instance, a `Map`, a string, a number, a revoked Proxy; `undefined` and `null` are fine) with `ftpDownload: invalid opt: must be a readable object` or `ftpSyncToLocal: ...`; they used to treat it as not given. The other methods (`conn`, `quit`, `ls`, `stat`, `isFile`, `isFolder`, `upload`, `syncToRemote`, `mkdir`, `cwd`, `pwd`) still treat such an argument as not given.
@@ -1144,7 +1144,7 @@ Next release after 1.0.92:
 * **`transportation: null` now means "not given" and selects `'FTP'`**, like `undefined` (every key treats `undefined` and `null` alike). It used to throw `invalid opt.transportation: must be one of 'FTP', 'SFTP'`. Any other invalid value (`'ftp'`, an empty string, a non-string, a getter that throws) still throws that message. Note that a `null` that comes from a missing configuration value now silently selects plain `FTP`; pass `'SFTP'` explicitly for SFTP.
 * Requires `wsemi` 1.9.93 or later.
 
-Next release after 1.0.84:
+Version 1.0.85:
 
 * On Windows, `syncToLocal` rejects the whole sync, before writing any file, when a listed name contains `<`, `>`, `"`, `|`, `?`, `*` or a control character `U+0001`–`U+001F`, with the `invalid name from the server` message. Such a name used to pass the name check and the sync then failed at that file, after the files before it had been saved (FTP reported a control character as `... must not contain control characters`). An empty folder with such a name, or one that `levelLimit` does not enter, used to be accepted (FTP rejected a control character only when it listed that folder) and now rejects the sync.
 * On Linux and macOS, `syncToLocal` now rejects names containing `\` (they used to be saved there).
@@ -1152,7 +1152,7 @@ Next release after 1.0.84:
 * Named pipes, sockets and device files are no longer treated as local files or folders; for example `upload` rejects them with `ftpUpload: fpLocal is not a file`.
 * Requires `wsemi` 1.9.86 or later.
 
-Next release after 1.0.81:
+Version 1.0.82:
 
 * **Security:** `syncToLocal` used to write files outside the local target folder when the server reported names such as `../x`, `a/../../x` or an absolute path (the sync even reported success). It now rejects the whole sync before writing any file (see *Names reported by the server*). On Windows it also rejects names with `\` or `:`, trailing dots or spaces, reserved device names (including `nul.txt`, `aux.c`) and pairs of files that differ only in letter case, which used to be saved, overwrite each other or fail halfway. `syncToRemote` rejects listed names that are not a single file or folder name.
 * FTP rejects a remote path that starts or ends with whitespace, and `mkdir`, `upload` and `syncToRemote` reject folder names (including local ones for `syncToRemote`) ending with whitespace: the FTP library trims commands, so `upload(file, 'a.txt ')` used to overwrite `a.txt` and report success.
@@ -1162,7 +1162,7 @@ Next release after 1.0.81:
 * FTP `syncToRemote` with a non-string `fdRemote` now uploads into the folder it lists (it used to list that folder but upload into the current folder).
 * SFTP: a remote path containing `NUL` is rejected before anything is sent (it used to end the session on OpenSSH).
 
-Next release after 1.0.80:
+Version 1.0.81:
 
 * FTP `conn()` now waits for the server and **rejects** when it cannot connect (it used to resolve immediately and a connection error then crashed the process). SFTP `conn()` rejects with the fixed message above instead of the library error object.
 * Operations that never timed out now do (SFTP `ls`, `stat`, `isFile`, `isFolder`, `mkdir`, `cwd`, `pwd`); FTP `stat`, `isFile`, `isFolder` **reject** on timeout or lost connection instead of resolving `false`; a timeout destroys the connection used. SFTP download timeouts now stop the transfer (it used to continue in the background).

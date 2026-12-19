@@ -6,6 +6,7 @@ import w from 'wsemi'
 import ftpTreeFilesInLocalAndRemote from '../src/ftpTreeFilesInLocalAndRemote.mjs'
 import ftpSyncToRemote from '../src/ftpSyncToRemote.mjs'
 import ftpSyncToLocal from '../src/ftpSyncToLocal.mjs'
+import { makeDirLink, removeLinks } from './lib/linkTestKit.mjs'
 
 
 //ftpTreeFilesInLocalAndRemote之本機半邊: 本機資料夾列舉之層數限制
@@ -35,6 +36,7 @@ describe('unit-ftp-tree-files-local', function() {
     let all = ['./abc/z2.txt', './def/ijk/z3.txt', './z1.txt']
 
     before(function() {
+        removeLinks(fdBase)
         w.fsDeleteFolder(fdBase)
         w.fsCreateFolder(fdLocal)
         fs.writeFileSync(`${fdLocal}/z1.txt`, 'z1', 'utf8')
@@ -46,7 +48,12 @@ describe('unit-ftp-tree-files-local', function() {
     })
 
     after(function() {
+        removeLinks(fdBase) //先逐一拆除連結, 再刪資料夾
         w.fsDeleteFolder(fdBase)
+    })
+
+    afterEach(function() {
+        mock.restoreAll()
     })
 
     it('opt.levelLimit未給: 列舉全部層級之本機檔案(不只第1層)', async function() {
@@ -100,9 +107,8 @@ describe('unit-ftp-tree-files-local', function() {
     //讀不到大小之檔(非連結)以固定訊息與code拒絕, 原生錯誤之訊息帶路徑不外傳(規則R-LK-01)
     it('列舉後讀不到大小之檔(非連結): 固定訊息與code整批reject, 不帶路徑; 無code者為UNKNOWN', async function() {
         let fpBad = path.resolve(fdLocal, 'abc/z2.txt')
-        for (let [code, nReadDirFail] of [['EACCES', false], [undefined, false], ['EPERM', true]]) {
+        for (let code of ['EACCES', undefined, 'EPERM']) {
             let statReal = fs.statSync
-            let readReal = fs.readdirSync
             let nStat = 0
             mock.method(fs, 'statSync', (p, ...args) => {
                 //第1次為fsTreeFolder列舉判種類, 之後為本套件讀大小
@@ -113,14 +119,6 @@ describe('unit-ftp-tree-files-local', function() {
                 }
                 return statReal(p, ...args)
             })
-            if (nReadDirFail) { //上層資料夾亦列舉不到者, 不得誤判為連結
-                mock.method(fs, 'readdirSync', (p, ...args) => {
-                    if (nStat >= 2) {
-                        throw new Error('mock')
-                    }
-                    return readReal(p, ...args)
-                })
-            }
             let err = null
             try {
                 await ftpTreeFilesInLocalAndRemote('.', fdLocal, { ftpLs: ftpLsEmpty, toRemote: true })
@@ -132,6 +130,53 @@ describe('unit-ftp-tree-files-local', function() {
             assert.ok(err instanceof Error, `須reject(${code})`)
             assert.strict.deepEqual(err.message, 'ftpSyncToRemote: can not read a file in fdLocal')
             assert.strict.deepEqual(err.code, code || 'UNKNOWN')
+        }
+    })
+
+    //規格(規則R-LK-01): 判不出指向處之連結, 與判不出是否位於原處之子資料夾(其內容未列舉), 皆整批以連結訊息拒絕, 不得靜默略過其內容;
+    //  兩者wsemi之linkKind分別為'file'與'none', 不能只以linkKind為'folder'或'dangling'判定
+    it('判不出之項目(指向處取不到之目錄junction; lstat或實際位置取不到之子資料夾)整批拒絕, 上傳與下載方向同', async function() {
+        let cases = [
+            ['junction之stat回EPERM', fs, 'statSync', true],
+            ['子資料夾之lstat回EPERM', fs, 'lstatSync', false],
+            ['子資料夾之realpath回EPERM', fs.realpathSync, 'native', false],
+        ]
+        for (let [i, [label, obj, name, isJunction]] of cases.entries()) {
+            let fd = `${fdBase}/unsure-${i}`
+            w.fsCreateFolder(`${fd}/local`)
+            fs.writeFileSync(`${fd}/local/a.txt`, 'a', 'utf8')
+            let fpBad = path.resolve(fd, 'local/sub')
+            if (isJunction) {
+                w.fsCreateFolder(`${fd}/out`)
+                makeDirLink(fpBad, `${fd}/out`)
+            }
+            else {
+                w.fsCreateFolder(fpBad)
+                fs.writeFileSync(`${fpBad}/b.txt`, 'b', 'utf8')
+            }
+            for (let [toRemote, op] of [[true, 'ftpSyncToRemote'], [false, 'ftpSyncToLocal']]) {
+                let real = obj[name]
+                let hit = 0
+                mock.method(obj, name, (p, ...args) => {
+                    if (path.resolve(String(p)) === fpBad) {
+                        hit++
+                        let e = new Error(`EPERM: mock, ${name} '${p}'`)
+                        e.code = 'EPERM'
+                        throw e
+                    }
+                    return real.call(obj, p, ...args)
+                })
+                let err = null
+                try {
+                    await ftpTreeFilesInLocalAndRemote('.', `${fd}/local`, { ftpLs: ftpLsEmpty, toRemote })
+                }
+                catch (e) {
+                    err = e
+                }
+                mock.restoreAll()
+                assert.ok(hit > 0, `替身須被走到(${label})`)
+                assert.strict.deepEqual(err, `${op}: invalid fdLocal: must not contain a link to a folder or a broken link`, label)
+            }
         }
     })
 

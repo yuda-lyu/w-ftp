@@ -42,15 +42,15 @@
 
 ## 伺服器回報之名稱成為路徑(`syncToLocal`、`syncToRemote`;FTP 與 SFTP)
 
-- **現況**:規則 R-SN-01～R-SN-04、R-FS-01、R-MSG-01 皆已實作(見 `sgud/rule/rulebook.md`;排程第 716 項接續輪已含於 1.0.84;第 728 項之改用尚未發布,依賴 wsemi 1.9.86):`syncToLocal` 對 `../`、絕對路徑、磁碟代號、UNC 與 Windows 無法原樣儲存之名稱(含 `< > " \| ? *` 與控制字元 U+0001～U+001F)、各平台含反斜線之名稱、僅大小寫不同之兩檔,整次以固定訊息 reject,任何寫檔前(名稱判定經 wsemi `isFileName`、落點經 `isPathInside`);`syncToRemote` 只拒非單一名稱(本地 `isEntry`,遠端名稱可含反斜線等);本機資料夾判定經 wsemi `fsIsFolder`(掛載點型目錄連結不算資料夾);失敗訊息不回顯輸入值;單一擁有者 `src/chkServerName.mjs`.
+- **現況**:規則 R-SN-01～R-SN-04、R-FS-01、R-MSG-01 皆已實作(見 `sgud/rule/rulebook.md`;排程第 716 項接續輪已含於 1.0.84;第 728 項之改用已含於 1.0.85,依賴 wsemi 1.9.86):`syncToLocal` 對 `../`、絕對路徑、磁碟代號、UNC 與 Windows 無法原樣儲存之名稱(含 `< > " \| ? *` 與控制字元 U+0001～U+001F)、各平台含反斜線之名稱、僅大小寫不同之兩檔,整次以固定訊息 reject,任何寫檔前(名稱判定經 wsemi `isFileName`、落點經 `isPathInside`);`syncToRemote` 只拒非單一名稱(本地 `isEntry`,遠端名稱可含反斜線等);本機資料夾判定經 wsemi `fsIsFolder`(掛載點型目錄連結不算資料夾);失敗訊息不回顯輸入值;單一擁有者 `src/chkServerName.mjs`.
 - **測試**:`test/unit-server-name.test.mjs`、`test/api-sync-server-names.test.mjs`、`test/api-error-echo.test.mjs`、`test/unit-error-messages.test.mjs`(AST 盤點守門);夾具 `fakeFtpServer`、`fakeSftpServer`(`hooks.RESOLVE`、`READDIR` 之 `reply` 可指定目錄與大小).
 - **已知缺口**:指向檔案之連結照跟隨(指向資料夾之連結與懸空連結已改為整批 reject,見後述第 1326 項)、8.3 短名、macOS 大小寫衝突未處理(帳本〈已知限制〉);非 Windows 之平台只實測純函式(以 `platform` 參數),未於實機跑整合案;含 Windows 禁用字元之名稱為整次 reject 而非逐檔略過(是否改逐檔失敗待裁示).
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫已發布版與目前 `src`)皆 101 通過.該下游若自行以列舉名稱組本機路徑,本庫之檢查涵蓋不到(README 已寫使用端須自行檢查).
-- **最近一次驗證**:2026-11-29(本機 Windows 11、Node 24.22.1、wsemi 1.9.86):全套 897 案,896 通過、1 略過(實機跨磁碟案,本機單碟);修前紅與變異(第 728 項 19 個植入全殺;第 716 項 123 個)見規則帳本;eslint 0、`.jsdoc` 實跑無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定正常同步與上傳、敵意名稱拒絕如預期;尚未發布.
+- **最近一次驗證**:2026-11-29(本機 Windows 11、Node 24.22.1、wsemi 1.9.86):全套 897 案,896 通過、1 略過(實機跨磁碟案,本機單碟);修前紅與變異(第 728 項 19 個植入全殺;第 716 項 123 個)見規則帳本;eslint 0、`.jsdoc` 實跑無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定正常同步與上傳、敵意名稱拒絕如預期;已含於 1.0.85.
 
 ## 時間欄位與日期處理(排程第 846、866 項)
 
-- **現況**:規則 R-TM-01～R-TM-03、R-MLST-01 皆已實作(見 `sgud/rule/rulebook.md`).第 846 項已含於 1.0.96;第 866 項(2026-12-04)尚未發布:`src/timeField.mjs` 之本機時間字串改經 wsemi `date2str`,`src` 不再匯入 `dayjs`(`./dist` 亦不再內嵌),wsemi 依賴下限 `^1.9.98`;歷史偏移(非 15 分倍數,多為 1972 年以前)之字串改為所指時刻正確,現今時間之輸出不變;`listMs2time` 取本機欄位仍以 getter 轉寫(wsemi 無對應函數,帳本 R-TM-01).`MLST` `modify` 不經本機時間,無法解析之時間值(含 SFTP 缺時間屬性)一律 `''`;`MLST` 事實解析集中於 `src/parseMlst.mjs`(RFC 3659).README〈Breaking changes〉已列(Next release after 1.0.96);`./dist` 已以既有建置腳本重建.
+- **現況**:規則 R-TM-01～R-TM-03、R-MLST-01 皆已實作(見 `sgud/rule/rulebook.md`).第 846 項已含於 1.0.96;第 866 項(2026-12-04)已含於 1.0.97:`src/timeField.mjs` 之本機時間字串改經 wsemi `date2str`,`src` 不再匯入 `dayjs`(`./dist` 亦不再內嵌),wsemi 依賴下限 `^1.9.98`;歷史偏移(非 15 分倍數,多為 1972 年以前)之字串改為所指時刻正確,現今時間之輸出不變;`listMs2time` 取本機欄位仍以 getter 轉寫(wsemi 無對應函數,帳本 R-TM-01).`MLST` `modify` 不經本機時間,無法解析之時間值(含 SFTP 缺時間屬性)一律 `''`;`MLST` 事實解析集中於 `src/parseMlst.mjs`(RFC 3659).README〈Breaking changes〉已列(Version 1.0.97);`./dist` 已以既有建置腳本重建.
 - **測試**:`test/unit-time-field.test.mjs`(子行程夾具 `test/lib/runTimeField.mjs`)、`test/unit-parse-mlst.test.mjs`、`test/api-time-fields.test.mjs`(子行程夾具 `test/lib/clientTimeFields.mjs`)、`test/api-mlst-facts.test.mjs`.
 - **已知缺口**:見規則帳本該節〈已知限制〉.`api-ftp-upload-temp`「以串流讀本機檔」之偶發逾時已修(續用上傳改傳小檔;斷言與 `timeLimit` 未動).
 - **最近一次驗證**:2026-12-04(本機 Windows、Node 24.22.1、wsemi 1.9.98,第 866 項):變異 14 項全殺;改前改後對拍差異只在歷史偏移;eslint 0、`.jsdoc` 實跑無 ERROR;打包檔於乾淨目錄安裝驗證通過;全套 1003 案,1002 通過、1 略過(實機跨磁碟案,本機單碟),0 失敗.
@@ -58,15 +58,15 @@
 ## 單次呼叫 opt 之讀取(`getOptReader`;FTP 與 SFTP)
 
 - **現況**:規則 R-OPT-01 已實作(見 `sgud/rule/rulebook.md`;依賴 wsemi 1.9.91 以上):所有公開操作之單次呼叫 opt 經 wsemi `getOptReader(...).read(鍵)` 讀取——`onTrace` 經 `downloadViaTemp.traceOf`、下載之 `fdDownloadTemp` 於 `downloadViaTemp`、兩協定 `syncToLocal`／`syncToRemote` 之 `levelLimit`、`forceOverwriteWhenSync`、`fdDownloadTemp`、`onTrace` 經 `downloadViaTemp.syncOptOf`(不再展開 opt,其他鍵不轉交).依 wsemi 1.9.91 與跨套件規格 V4 丙:opt 須為一般物件、只讀自有屬性;函數、陣列、類別實例、`Map`、自訂原型之物件與已撤銷之 Proxy 各鍵視為未給,某鍵讀取拋錯者該鍵視為未給,皆不拋錯;README〈Connection behavior〉之 Single call options 與 `WFtp.mjs` 各方法之 `opt.opt` JSDoc 已寫明.本庫只用 `.read`(單次呼叫之 `fdDownloadTemp` 例外,見下),無 `opt.debug` 警告出口.
-- **建構設定與寫入目標(規則 R-OPT-02、R-OPT-03,排程第 795 項,2026-12-02 已實作、尚未發布)**:建構設定(`WFtp`、`CoreFTP`、`CoreSFTP`)經單一擁有者 `src/readConnOpt.mjs` 以 `getOptReader` 讀取:`hostname`、`username`、`password`、`transportation`、`fdDownloadTemp` 為 `rd.strict`(給了而無效即拋固定訊息;opt 非一般物件或不可讀者拋 `invalid opt: must be a readable object`;存取器拋錯拋該鍵之固定訊息),`port`、`timeLimit` 以 `rd.read` 沿用改前判準.`opt.fdDownloadTemp` 為寫入目標,建構、`download`、`syncToLocal` 三層給了而無效(非字串、空字串、含 NUL、讀取拋錯)即拒、不改用預設,先於建本機資料夾與任何指令;`download`、`syncToLocal` 因此對非一般物件之 opt 拒收(其餘入口仍視為未給).`transportation` 之 `undefined`、`null` 皆為未給而取 `'FTP'`(依規格 V5,主控 2026-12-02 裁定;改前 `null` 拋錯,列 README〈Breaking changes〉),給了其他無效值照舊拋錯.
+- **建構設定與寫入目標(規則 R-OPT-02、R-OPT-03,排程第 795 項,2026-12-02 已實作,已含於 1.0.93)**:建構設定(`WFtp`、`CoreFTP`、`CoreSFTP`)經單一擁有者 `src/readConnOpt.mjs` 以 `getOptReader` 讀取:`hostname`、`username`、`password`、`transportation`、`fdDownloadTemp` 為 `rd.strict`(給了而無效即拋固定訊息;opt 非一般物件或不可讀者拋 `invalid opt: must be a readable object`;存取器拋錯拋該鍵之固定訊息),`port`、`timeLimit` 以 `rd.read` 沿用改前判準.`opt.fdDownloadTemp` 為寫入目標,建構、`download`、`syncToLocal` 三層給了而無效(非字串、空字串、含 NUL、讀取拋錯)即拒、不改用預設,先於建本機資料夾與任何指令;`download`、`syncToLocal` 因此對非一般物件之 opt 拒收(其餘入口仍視為未給).`transportation` 之 `undefined`、`null` 皆為未給而取 `'FTP'`(依規格 V5,主控 2026-12-02 裁定;改前 `null` 拋錯,列 README〈Breaking changes〉),給了其他無效值照舊拋錯.
 - **測試**:`test/unit-download-via-temp.test.mjs` 之 `opt讀取(經wsemi getOptReader, 規則R-OPT-01)` 6 案(單鍵讀取拋錯、原始值 opt、非一般物件 opt 與一般物件對照、接線〔描述子陷阱之鍵集合與 get/has/ownKeys 陷阱 0 次,不依讀取時點〕、src 掃描〔含同步之 4 個呼叫點〕);`test/api-sync-opt-read.test.mjs` 4 案(同步之 4 個呼叫點,真實 WFtp 經假伺服器).第 795 項新增 `test/unit-conn-opt.test.mjs` 26 案(建構設定)、`test/api-write-target-opt.test.mjs` 10 案(兩協定之 `download`、`syncToLocal` 與其餘入口)、`test/api-transportation-default.test.mjs` 3 案(`transportation` 為 undefined、null、鍵不存在時走 FTP 協定);改寫 `unit-download-via-temp`(`readFdTemp`、`fdTempOfCall`、`syncOptOf` 與三案之拒絕語意)、`api-sync-opt-read`(`syncToLocal` 拒收)、`api-sftp-download-temp`(`fdDownloadTemp之層級`);夾具輔助 `sentSince`(`test/lib/connTestKit.mjs`).
 - **已知缺口**:`ftpDownload` 對單次呼叫之 `fdDownloadTemp` 於入口(先於建本機資料夾)與使用處(`downloadViaTemp`)各檢測一次,存取器於兩次讀取回不同值時兩次皆為已檢測之值,但非只讀一次;`port`、`timeLimit` 無效時不提示(本庫無 `opt.debug` 警告出口).
-- **最近一次驗證**:2026-12-02(本機 Windows、Node 24.22、wsemi 1.9.93,第 795 項):全套 945 案,944 通過、1 略過(實機跨磁碟案,本機單碟),0 失敗(最末輪,含 `transportation: null` 改為未給;前一輪為 940 案 939 通過);定稿碼連跑 5 次全套皆同,另於複製之另一工作目錄(無 `.git`、`tmp` 下)跑 1 次亦同,`unit-conn-opt`、`api-transportation-default`、`api-error-echo` 連跑 20 次皆通過;`transportation: null` 之新增與改動案修前(補拒在)54 案中 5 紅;變異全部 32 項(含 `transportation` 相關 6 項)31 被殺、1 等價;eslint 0;`.jsdoc` 與 UMD 建置冒煙於前一輪實跑(本輪只刪 3 行判斷,未重做);尚未發布.
+- **最近一次驗證**:2026-12-02(本機 Windows、Node 24.22、wsemi 1.9.93,第 795 項):全套 945 案,944 通過、1 略過(實機跨磁碟案,本機單碟),0 失敗(最末輪,含 `transportation: null` 改為未給;前一輪為 940 案 939 通過);定稿碼連跑 5 次全套皆同,另於複製之另一工作目錄(無 `.git`、`tmp` 下)跑 1 次亦同,`unit-conn-opt`、`api-transportation-default`、`api-error-echo` 連跑 20 次皆通過;`transportation: null` 之新增與改動案修前(補拒在)54 案中 5 紅;變異全部 32 項(含 `transportation` 相關 6 項)31 被殺、1 等價;eslint 0;`.jsdoc` 與 UMD 建置冒煙於前一輪實跑(本輪只刪 3 行判斷,未重做);已含於 1.0.93.
 - **前次驗證**:2026-12-01(第 800 項):全套 901 案,900 通過、1 略過,0 失敗;受影響兩檔連跑 10 次皆 34 通過;變異 15 項全被殺.
 
 ## 必填遠端路徑、SIZE 回覆、進度回調與暫存清理(排程第 951 項及其續輪 951b;自有套件盤查之同步漏給遠端路徑缺陷與數項小缺陷)
 
-- **現況**:規則 R-ARG-07、R-DL-09、R-DL-10、R-DL-11、R-LV-02 已實作,R-DL-05、R-DL-06 改經 wsemi(見 `sgud/rule/rulebook.md`;尚未發布,`package.json` 版本與 wsemi 下限不變).續輪 951b 依主控裁示,把必填路徑(含 `mkdir`)改為兩協定一致之嚴格形,並把進度回調之保護擴及非同步 rejection 與上傳端、同步包裝層:
+- **現況**:規則 R-ARG-07、R-DL-09、R-DL-10、R-DL-11、R-LV-02 已實作,R-DL-05、R-DL-06 改經 wsemi(見 `sgud/rule/rulebook.md`;已含於 1.0.100,該項未改 wsemi 下限).續輪 951b 依主控裁示,把必填路徑(含 `mkdir`)改為兩協定一致之嚴格形,並把進度回調之保護擴及非同步 rejection 與上傳端、同步包裝層:
   - **必填遠端路徑**(中1/FT1、FT2):`syncToLocal`、`syncToRemote` 之 `fdRemote`,`cwd`、`stat`、`isFile`、`isFolder` 之 `fpRemote` 非非空字串(未給、`null`、空字串、數字、陣列、含 `toString` 之物件、`String` 包裝物件)即於入口以固定訊息 reject(`<op>: invalid <名>: must be a non-empty string`,不回顯值),先於任何連線、指令與本機資料夾建立(`chkRemoteArg` 之 `ftpPathReq`、`ftpPathDirsReq`、`sftpReq`),兩協定一致、不轉字串(951b 起;951 時 FTP 仍轉字串一次);`mkdir`(兩協定)之 `fpRemote` 同為必填之嚴格檢查(951b 起;原回 `ok` 而不做事);SFTP `cwd` 之訊息改為與他入口同格式;`ftpTreeFolder`、`ftpTreeFilesInLocalAndRemote` 另有縱深防禦(其中落點核對因而於合法輸入下不可達,見帳本〈已知限制〉).AST 守門期望表(R-ARG-05)已同步.
   - **FTP 之 SIZE 回覆**(FT3):`statOn` 以 `iseint(v, { min: 0 })` 判定,非非負整數視為取不到大小(`size` 0、`rsize.err` 固定字串),`download` 因而拒絕且不傳輸.
   - **`download` 之 `fpLocal`**(FT4):經 wsemi `chkPath`,含 NUL 先於建資料夾與連線即拒.
@@ -75,31 +75,32 @@
   - **本機相對路徑之分隔字元**(FT18):只在 Windows 把反斜線換成 `/`(`rel2remote`);posix 實檔案案於 Windows 略過(pending).
 - **測試**:`test/api-sync-required-path.test.mjs`、`test/unit-sync-required-path.test.mjs`、`test/api-ftp-size-reply.test.mjs`、`test/api-download-fplocal-nul.test.mjs`、`test/api-download-cb-throw.test.mjs`(子行程夾具 `test/lib/clientDlCbThrow.mjs`)、`test/unit-download-temp-guards.test.mjs`、`test/unit-local-rpath.test.mjs`;951b 新增 `test/api-cb-async-reject.test.mjs`(子行程夾具 `test/lib/clientCbAsync.mjs`;下載、上傳、兩同步入口各兩協定、多種 rejection 形態)、`test/unit-call-user-cb.test.mjs`(單元與接線守門);改動 `test/unit-remote-arg-entries.test.mjs`(期望表;`mkdir` 列期望 `ftpPathDirsReq`/`sftpReq`)、`test/unit-server-name.test.mjs`(落點核對 3 案改驗必填檢查)、`test/api-sftp-conn.test.mjs`(SFTP `cwd` 訊息)、`test/api-ftp-arg-ctl.test.mjs`(非字串之路徑值改釘嚴格拒收;`ls` 仍轉字串).
 - **已知缺口與待辦**:(`ls` 之參數與連線憑證轉字串、`api-sftp-upload-temp` 偶發失敗、FT5、FT10～FT13 已於後述第 1326 等項處理;偶發失敗之根因為兩個上傳共用連線、事件迴圈負載使兩計時器是否同輪到期不定,屬測試次序相依,非產品缺陷)FT8、FT9、FT14～FT17 為 D 類不動;`api-ftp-conn`、`api-sftp-conn`、`api-sftp-download-temp` 等長耗時檔未納入變異檢查之測試選取(以其他受影響檔涵蓋).
-- **最近一次驗證**:2026-12-06(本機 Windows 11、Node 24.22.1、wsemi 1.9.104,第 951 項):全套 1075 案,1073 通過、2 略過(跨磁碟案;posix 反斜線檔名案),0 失敗;連跑 5 次與複製目錄 1 次皆同,新增 7 檔連跑 20 次皆通過;修前紅 52 案(定稿測試對改前 `src` 鏡像);`mutcheck` 81/81 殺(第 1 輪 78、補案後第 2 輪)、自選接線變異 10/10 殺;eslint 0、`.jsdoc` 實跑(輸出至暫存)無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定漏給 `fdRemote` 被拒、合法同步、下載回調拋錯與 NUL `fpLocal` 皆如預期;外審 1 位(Go 方案 deepseek)5 條中 2 條屬實已改、2 條部分屬實、1 條誤報;尚未發布.
+- **最近一次驗證**:2026-12-06(本機 Windows 11、Node 24.22.1、wsemi 1.9.104,第 951 項):全套 1075 案,1073 通過、2 略過(跨磁碟案;posix 反斜線檔名案),0 失敗;連跑 5 次與複製目錄 1 次皆同,新增 7 檔連跑 20 次皆通過;修前紅 52 案(定稿測試對改前 `src` 鏡像);`mutcheck` 81/81 殺(第 1 輪 78、補案後第 2 輪)、自選接線變異 10/10 殺;eslint 0、`.jsdoc` 實跑(輸出至暫存)無 ERROR、建置冒煙(輸出至暫存)之 UMD 兩協定漏給 `fdRemote` 被拒、合法同步、下載回調拋錯與 NUL `fpLocal` 皆如預期;外審 1 位(Go 方案 deepseek)5 條中 2 條屬實已改、2 條部分屬實、1 條誤報;已含於 1.0.100.
 - **951b 驗證**(2026-12-06,同環境):全套 1109 案,1107 通過、2 略過(同上兩案),0 失敗;連跑 5 次、複製配置(`--parallel`)1 次皆同,最後一版 `src` 凍結後再跑;另有首輪 1 次偶發失敗(見已知缺口);聚焦 6 檔連跑 20 次皆 246/0/0;修前紅 34 案(定稿測試 258 案對改前 `src` 鏡像:`api-sync-required-path`、`unit-sync-required-path`、`api-ftp-arg-ctl`、`api-cb-async-reject`、`unit-call-user-cb` 等);`mutcheck` 先 `--rerun` 上輪輸出 26/26 殺,全跑第 1 輪 81/83(存活 2 為 `callUserCb` 之多餘守衛等價變異,已簡化原式)、定稿 75/75 殺;自選接線變異 15/15 殺;eslint 0.
 
 ## SFTP 函式庫 `ssh2-sftp-client` 13 與伺服器名稱之路徑穿越盤點(排程第 1004 項)
 
-- **現況**:依賴 `ssh2-sftp-client` `^13.0.1`(ES 模組,`engines` Node ≥22.12.0).`src` 未因升版改動;建置之 UMD 於載入時 `require()` 該函式庫,故消費端之 Node 須能 `require()` ES 模組,函式庫宣告之支援下限為 22.12(只用 FTP 者亦然),README〈Installation〉與〈Breaking changes〉已寫(Next release after 1.0.102).規則 R-DEP-01、R-DEP-02(依賴函式庫內部行為之各點與升版核對法)見規則帳本.上游修補之 `downloadDir()` 本套件未呼叫;伺服器名稱成為本機路徑之各站點皆已防(R-SN).`dist/` 未重建(隨發布產製).
+- **現況**:依賴 `ssh2-sftp-client` `^13.0.1`(ES 模組,`engines` Node ≥22.12.0).`src` 未因升版改動;建置之 UMD 於載入時 `require()` 該函式庫,故消費端之 Node 須能 `require()` ES 模組,函式庫宣告之支援下限為 22.12(只用 FTP 者亦然),README〈Installation〉與〈Breaking changes〉已寫(Version 1.0.103).規則 R-DEP-01、R-DEP-02(依賴函式庫內部行為之各點與升版核對法)見規則帳本.上游修補之 `downloadDir()` 本套件未呼叫;伺服器名稱成為本機路徑之各站點皆已防(R-SN).
 - **測試**:`test/api-sync-server-names.test.mjs` 含磁碟相對、僅磁碟代號、UNC 兩種寫法之檔名,以及絕對路徑、反斜線、磁碟相對、UNC 之資料夾名(兩協定).
 - **已知缺口**:Node 22.12.x 之 `ExperimentalWarning` 未實測(本機只有 Node 24);`package.json` 未設 `engines`(舊版 Node 安裝時 npm 仍就該函式庫之 `engines` 發 `EBADENGINE` 警告);下游自有套件之發布檔亦於載入時 `require` 同一函式庫,連動發布後有同樣之 Node 版本要求.Windows 上本機既有檔與遠端檔僅大小寫不同時 `syncToLocal` 會下載覆蓋(帳本〈已知限制〉,改版前既有行為).
-- **最近一次驗證**:2026-12-08(本機 Windows 11、Node 24.22.1、npm 12.1.0):定稿全套 2 次皆 1125 案、1123 通過、2 略過(跨磁碟案;posix 反斜線檔名案)、0 失敗;鏡像根植入缺陷使新增案轉紅;UMD(建置至暫存者,及現有未重建之 `dist/`)以 `require`、`import` 載入並對本機 SFTP 夾具實際上傳下載成功;尚未發布.
+- **最近一次驗證**:2026-12-08(本機 Windows 11、Node 24.22.1、npm 12.1.0):定稿全套 2 次皆 1125 案、1123 通過、2 略過(跨磁碟案;posix 反斜線檔名案)、0 失敗;鏡像根植入缺陷使新增案轉紅;UMD(建置至暫存者,及現有未重建之 `dist/`)以 `require`、`import` 載入並對本機 SFTP 夾具實際上傳下載成功;已含於 1.0.103.
 
 ## 本機來源含連結、錯誤輸出固定訊息、SFTP 自動重新連線、`ls` 參數與 wsemi 函數(排程第 1326、1146、964、1050、715 項)
 
-- **現況**(尚未發布;相關規則 R-LK-01、R-FS-01、R-FS-02、R-MSG-01、R-MSG-02、R-CN-03～R-CN-05、R-ARG-01～R-ARG-07、R-DL-04、R-TM-02,見 `sgud/rule/rulebook.md`):
-  - **連結**:`fdLocal` 內指向資料夾之連結與懸空連結(含掛載點型)使 `syncToRemote`、`syncToLocal` 整批以固定訊息 reject(不傳輸、不寫出 `fdLocal` 之外);指向檔案之連結照跟隨(`upload` 亦同);本機資料夾建不出時於送出前以固定訊息 reject(`syncToLocal`、`download`).
+- **現況**(已含於 1.0.111;相關規則 R-LK-01、R-FS-01、R-FS-02、R-MSG-01、R-MSG-02、R-CN-03～R-CN-05、R-ARG-01～R-ARG-07、R-DL-04、R-TM-02,見 `sgud/rule/rulebook.md`):
+  - **連結**:`fdLocal` 內指向資料夾之連結與懸空連結(含掛載點型)使 `syncToRemote`、`syncToLocal` 整批以固定訊息 reject(不傳輸、不寫出 `fdLocal` 之外);連結辨識經 wsemi `fsTreeFolder` 之 `linkKind`(排程第 1366 項,晚於 1.0.113,收拒與訊息不變);指向檔案之連結照跟隨(`upload` 亦同);本機資料夾建不出時於送出前以固定訊息 reject(`syncToLocal`、`download`).
   - **錯誤**:伺服器、函式庫與本機檔案系統之錯誤一律為固定訊息之 `Error`(帶 `code` 與 `errOrigin`),單一擁有者 `src/genOpErr.mjs`.
   - **SFTP 重新連線**:伺服器關閉連線後,下一個操作自動重連並重放工作資料夾(經 `connKeeper`;與 FTP 一致),不必重新 `conn`.
   - **`ls`**:只收非空之原始字串或不給(`undefined`、`null` 視為 `'.'`);連線憑證給了而非字串即拒.
   - **wsemi**:`genErr`(FT10)、`genTmpFilePath`(FT11,含檔名清洗;Windows 上含 `<>"|?*`、控制字元之目標檔名於傳輸前 reject,`:` 依舊傳輸後於移動時失敗)、`fsIsFolder` 之 `followLink`(FT12)、`timeTZ2ms`(FT13).1146⑫ 之 `rd.strictPath` 已於下節第 1355 項改用.
 - **測試**:`api-local-links`(連結與本機資料夾,輔助 `test/lib/linkTestKit.mjs`)、`api-error-code`、`api-ls-remote-arg`、`api-sftp-conn`(重新連線)、`unit-download-via-temp`(暫存檔名)及既有各檔.
 - **已知缺口**:本機無法建立檔案／資料夾之符號連結(`EPERM`),以 junction 與掛載點型目錄連結代替;非 Windows 之行為(`a\u007f`、`:` 等檔名)只經分支斷言,未於實機跑;下游套件之部分測試仍斷言舊訊息(本套件不改他套件).
-- **最近一次驗證**:2026-12-18(本機 Windows、wsemi 1.9.116):全套 1204 案,1202 通過、2 略過(跨磁碟案;posix 反斜線檔名案)、0 失敗;`api-sftp-conn`、`api-sftp-upload-temp` 各於加壓下連跑 20 次 0 失敗;機械變異抽樣 202(候選 449),存活與逾時 91 列皆已補案、轉殺或證明等價;eslint 0;尚未發布.
+- **最近一次驗證**:2026-12-18(本機 Windows、wsemi 1.9.116):全套 1204 案,1202 通過、2 略過(跨磁碟案;posix 反斜線檔名案)、0 失敗;`api-sftp-conn`、`api-sftp-upload-temp` 各於加壓下連跑 20 次 0 失敗;機械變異抽樣 202(候選 449),存活與逾時 91 列皆已補案、轉殺或證明等價;eslint 0;已含於 1.0.111.
+- **連結辨識改用 `linkKind` 之驗證**:2026-12-19(第 1366 項;本機 Windows、wsemi 1.9.117):改前改後連結行為表 39 情境 78 格相同(真實檔案／資料夾符號連結建不出,以替身代);全套 1259 案,1257 通過、2 略過、0 失敗,連跑 3 次;改動行之變異 11 個與自訂變異 3 個全殺;eslint 0.本機列舉耗時增加(1000 夾＋1000 檔中位數 352 → 510 ms).
 
 ## 上傳核對錯誤、`quit` 回傳、`rd.strictPath` 與測試之 TIME_WAIT(排程第 1355 項)
 
-- **現況**(晚於 1.0.112;規則 R-DL-09、R-UL-02、R-MSG-02、R-MSG-03、R-OPT-01、R-OPT-03):
+- **現況**(已含於 1.0.113;規則 R-DL-09、R-UL-02、R-MSG-02、R-MSG-03、R-OPT-01、R-OPT-03):
   - `fdDownloadTemp`(建構、`download`、`syncToLocal`)經 `rd.strictPath`:空字串或非字串 `invalid opt.fdDownloadTemp: must be a non-empty string`,含 NUL `... must not contain a NUL character`.`upload` 之 `fpLocal` 比照 `download` 經 wsemi `chkPath`(只有含 NUL 時訊息不同);`fdLocal`(同步)為資料夾狀態檢查,不比照.
   - 上傳之傳輸後步驟(大小核對、本機檔改變、改名、清理)與 `TYPE I` 失敗一律為帶 `code`、`errOrigin` 之 `Error`;仍為固定字串者只有 `fpRemote is not a file path`、逾時與連線狀態訊息.
   - `quit` 兩協定 resolve `'ok'`(不含伺服器原文).
@@ -111,7 +112,7 @@
 
 ## 上傳交換與還原之既有缺陷(排程第 1355 項續輪)
 
-- **現況**(晚於 1.0.112;規則 R-UL-01、R-UL-02、R-UL-03):
+- **現況**(已含於 1.0.113;規則 R-UL-01、R-UL-02、R-UL-03):
   - 交換中途失敗之還原只在**確認**目標不存在時改回舊檔;刪舊檔暫名另要求本次 `.part` 已確認不存在,無法確認一律保留並於訊息寫明(他人寫入等長檔不再導致舊檔被刪).
   - 「確認不存在」:SFTP 依 ssh2 原始 `STAT` 狀態碼 2;FTP 依 `SIZE` 550 且 `SIZE`、`MLST` 之回覆皆非拒查語意(判準見帳本 R-UL-03).
   - SFTP 上傳之查詢經 `statRaw`(保留伺服器狀態碼;回覆未帶大小為「查不到大小」而非大小不符).
