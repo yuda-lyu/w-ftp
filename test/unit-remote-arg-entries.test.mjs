@@ -37,11 +37,12 @@ describe('unit-remote-arg-entries', function() {
 
     //sites, 各src檔之送出站點(連線物件上之方法呼叫、中介函數呼叫、函式庫建立、連線物件之別名與傳出); 未列之檔應為無站點
     let sites = {
+        //  alias:<pattern>、pass:guardList、pass:list.call與pass:get之一處為列舉之最終回應判定(guardList): 只包裝jsftp之list、getPasvSocket、execute, 路徑仍為ftpLs入口檢查過者, 不新增送出之指令
         'CoreFTP.mjs': pinned(`
-            alias:client=1 alias:execute=1 alias:ps=1 alias:s=2 alias:sock=1
+            alias:<pattern>=1 alias:client=1 alias:execute=1 alias:ps=1 alias:s=2 alias:sock=1
             call:get=1 call:getPutSocket=1 call:ls=1 call:raw=3 call:rename=1
             new:Jsftp=1
-            pass:cmdOn=1 pass:connKeeper.genLink=1 pass:get=2 pass:send=1 pass:sendOn=2 pass:watchClose=2
+            pass:cmdOn=1 pass:connKeeper.genLink=1 pass:get=3 pass:guardList=1 pass:list.call=1 pass:send=1 pass:sendOn=2 pass:watchClose=2
             wrap:cmd=11 wrap:cmdOn=1 wrap:putStream=1 wrap:rawOn=5 wrap:reqLink=1 wrap:reqOn=2 wrap:sendOn=2 wrap:statOn=3
         `),
         //  SFTP之stat與reqLink各含一處為重新連線後確認工作資料夾(replay): 送出者為ftpCwd成功時伺服器回報之絕對路徑(輸入已於ftpCwd入口檢查), 非使用者原始值

@@ -4,11 +4,12 @@ import ispint from 'wsemi/src/ispint.mjs'
 import isnum from 'wsemi/src/isnum.mjs'
 import cint from 'wsemi/src/cint.mjs'
 import downloadViaTemp from './downloadViaTemp.mjs'
+import hostKey from './hostKey.mjs'
 
 
 //本模組為WFtp建構設定(opt)之讀取(WFtp、CoreFTP、CoreSFTP共用, 單一擁有者, 規則R-OPT-02、R-OPT-03):
 //  opt一律經wsemi getOptReader讀取(只讀一般物件之自有屬性、每鍵只取一次, 讀取拋錯與已撤銷之Proxy不使建構拋出原錯誤), 不得再以lodash get直取;
-//  hostname、username、password、transportation、fdDownloadTemp為K3例外之嚴格鍵(安全相關、決定資料口徑或寫入目標)以rd.strict讀取: 給了而無效即拋錯, opt非一般物件(函數、陣列、類別實例、Map、原始值)或不可讀(已撤銷之Proxy)者拋'invalid opt: must be a readable object';
+//  hostname、username、password、transportation、fdDownloadTemp、hostFingerprint為K3例外之嚴格鍵(安全相關、決定資料口徑或寫入目標)以rd.strict讀取: 給了而無效即拋錯, opt非一般物件(函數、陣列、類別實例、Map、原始值)或不可讀(已撤銷之Proxy)者拋'invalid opt: must be a readable object';
 //  port、timeLimit依K3視為未給(取預設), 判準同改前, 以rd.read取原值後判定, 本庫無opt.debug警告出口(同規則R-OPT-01)
 
 
@@ -89,7 +90,39 @@ function readConnOpt(opt, portDef) {
 }
 
 
+/**
+ * 讀取SFTP伺服器主機金鑰指紋之設定(hostFingerprint): 未給(undefined、null、鍵不存在)回null(不驗證)
+ *
+ * 給了須為OpenSSH格式之指紋字串('SHA256:'加43個base64字元, 結尾無'='), 或其非空陣列(供換鑰期間並列); 於檢測時複製陣列, 其後只用檢測過之副本;
+ * 連線方式不是SFTP而給了者亦拒(FTP沒有主機金鑰, 該設定不會生效)
+ *
+ * @param {*} opt 輸入WFtp建構設定
+ * @param {String} transportation 輸入傳輸協定字串, 'FTP'或'SFTP'
+ * @returns {Array|null} 回傳各指紋之雜湊(32位元組之Buffer)陣列, 未給回null; 無效拋Error, 訊息為固定文字不回顯傳入值
+ */
+function readHostFingerprint(opt, transportation) {
+    let rd = getOptReader(tag, opt)
+    if (transportation !== 'SFTP') {
+        if (rd.status('hostFingerprint') !== 'absent') {
+            throw new Error(`invalid opt.hostFingerprint: must be used together with opt.transportation 'SFTP'`)
+        }
+        return null
+    }
+    let digests = null
+    rd.strict('hostFingerprint', null, (v) => {
+        let ds = (Array.isArray(v) ? [...v] : [v]).map((s) => hostKey.parse(s))
+        if (ds.length === 0 || ds.includes(null)) {
+            return false
+        }
+        digests = ds
+        return true
+    }, `an OpenSSH fingerprint ('SHA256:' and 43 base64 characters without '=') or a non-empty array of them`)
+    return digests
+}
+
+
 readConnOpt.readTransportation = readTransportation
+readConnOpt.readHostFingerprint = readHostFingerprint
 
 
 export default readConnOpt

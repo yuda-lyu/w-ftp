@@ -6,7 +6,7 @@ import path from 'path'
 /**
  * 啟動測試用之假FTP伺服器，供測試連線、列舉、下載、上傳與停滯情境
  *
- * mode='normal'：實作jsftp所需之最小指令集（FEAT/SYST/USER/PASS/TYPE/STAT/MLST/SIZE/PASV/RETR/STOR/RNFR/RNTO/DELE/CWD/PWD/MKD/QUIT），以fdRoot為根目錄；STOR於收到指令時即建立(截斷)目標檔並隨數據逐段寫入(比照真實伺服器，中斷時留下部分內容)；控制連線關閉時一併關閉該工作階段之數據連線
+ * mode='normal'：實作jsftp所需之最小指令集（FEAT/SYST/USER/PASS/TYPE/STAT/LIST/MLST/SIZE/PASV/RETR/STOR/RNFR/RNTO/DELE/CWD/PWD/MKD/QUIT），以fdRoot為根目錄；STOR於收到指令時即建立(截斷)目標檔並隨數據逐段寫入(比照真實伺服器，中斷時留下部分內容)；控制連線關閉時一併關閉該工作階段之數據連線
  * mode='stall'：僅回應登入，其後所有指令停滯不回應，且收到FIN不回關（allowHalfOpen），重現測站FTP停滯致行程無法退出之情境
  * mode='mute'：接受TCP連線後不送220歡迎訊息，亦不回應任何指令，重現連線建立階段停滯
  *
@@ -26,6 +26,7 @@ import path from 'path'
  * @param {Object} [opt.hooks={}] 輸入測試用之攔截函數物件，未給之鍵行為同原版，預設{}
  * @param {Function} [opt.hooks.SIZE] 輸入SIZE攔截函數，收到{ reply, size }：reply(text)回應控制連線一行，size為實際大小；供模擬SIZE指令失敗(如550)之伺服器
  * @param {Function} [opt.hooks.RETR] 輸入RETR攔截函數(可為async)，收到{ data, reply, waitDs, closeDsrv }：data為檔案內容Buffer，reply(text)回應控制連線一行，waitDs()等待數據連線，closeDsrv()關閉數據伺服器；供模擬傳一半即正常關閉、停滯、425等情境
+ * @param {Function} [opt.hooks.LIST] 輸入LIST攔截函數(可為async)，收到{ path, text, reply, waitDs, closeDsrv }：text為原版清單內容，其餘同RETR；供模擬傳輸後回451、不回最終回應等情境(客戶端於STAT不受理時才用LIST)
  * @param {Function} [opt.hooks.STOR] 輸入STOR攔截函數(可為async)，收到{ path, fp, reply, waitDs, closeDsrv, store, destroy }：fp為實體路徑，store()依原版接收並寫入，destroy()銷毀控制連線；供模擬停滯、只收部分、426、552等情境
  * @param {Function} [opt.hooks.CMD] 輸入任一指令(登入指令除外)之攔截函數，收到{ cmd, arg, reply, next, destroy, reset }（reset以RST重置控制連線）；回傳true代表已接手(不再依原版處理，可延後呼叫next()依原版處理、或不呼叫模擬停滯)
  * @param {Boolean} [opt.renameOverwrite=true] 輸入RNTO於目標已存在時是否覆蓋布林值，false比照拒絕覆蓋之伺服器回553，預設true
@@ -273,6 +274,33 @@ let fakeFtpServer = async (opt = {}) => {
                 lines = [` -rw-r--r-- 1 ftp ftp ${st.size} Jan 01 00:00 ${name}`]
             }
             socket.write(`211-Status of ${arg}\r\n${lines.map((l) => l + '\r\n').join('')}211 End\r\n`)
+        }
+        else if (cmd === 'LIST') {
+            let rp = resolveP(state.cwd, arg)
+            if (!fs.existsSync(rp) || !fs.statSync(rp).isDirectory()) {
+                socket.write('550 no such directory\r\n')
+                return
+            }
+            let text = lsLines(rp).map((l) => `${l.trim()}\r\n`).join('')
+            if (typeof hooks.LIST === 'function') {
+                await hooks.LIST({
+                    path: arg,
+                    text,
+                    reply: (text) => {
+                        socket.write(`${text}\r\n`)
+                    },
+                    waitDs: () => waitDs(state),
+                    closeDsrv: () => closeDsrv(state),
+                })
+                return
+            }
+            socket.write('150 opening data connection\r\n')
+            let ds = await waitDs(state)
+            ds.once('close', () => {
+                socket.write('226 transfer complete\r\n')
+                closeDsrv(state)
+            })
+            ds.end(text)
         }
         else if (cmd === 'MLST') {
             let rp = resolveP(state.cwd, arg)

@@ -38,6 +38,16 @@ import genOpErr from './genOpErr.mjs'
 let msgSizeInvalid = 'invalid result from ftpSize: must be a non-negative integer'
 
 
+//codesList, LIST傳輸開始後仍有其他指令待回應時, 只有這些回應碼視為LIST之最終回應(其餘屬該指令)
+let codesList = [226, 250, 425, 426, 451]
+
+
+//isEmptyListing, 錯誤是否為jsftp之list於清單為空時自行造出者(固定文字、isMark為false之一般物件), 而非伺服器之回應(Error)
+function isEmptyListing(err) {
+    return !(err instanceof Error) && get(err, 'code') === 451 && get(err, 'isMark') === false && String(get(err, 'text')).startsWith('Could not retrieve a file listing for ')
+}
+
+
 //reRefused, SIZE或MLST回550之文字含下列用語者非「不存在」(拒絕存取、模式不受理、使用中)
 let reRefused = /denied|permi|privilege|authori|forbidden|not allowed|ascii|in use|being used|busy|locked|拒|权限|權限/i
 
@@ -59,6 +69,10 @@ function CoreFTP(opt = {}) {
     //hostname, port, username, password, timeLimit, fdDownloadTemp, 建構設定經wsemi getOptReader讀取(單一擁有者readConnOpt, 規則R-OPT-02、R-OPT-03):
     //  hostname、username、password、fdDownloadTemp為嚴格鍵(無效即拋錯, opt非一般物件拋'invalid opt: must be a readable object'), 訊息為固定詞彙, 不回顯傳入值; port、timeLimit無效時改用預設
     let { hostname, port, username, password, timeLimit, fdDownloadTemp } = readConnOpt(opt, 21)
+
+
+    //hostFingerprint, 只適用於SFTP: 給了即拒(不靜默忽略, 規則R-CN-07)
+    readConnOpt.readHostFingerprint(opt, 'FTP')
 
 
     //toOpErr, 伺服器回應與傳輸錯誤轉為固定訊息與code之Error, 原錯誤(遮罩憑證)置於errOrigin(規則R-MSG-02)
@@ -140,11 +154,103 @@ function CoreFTP(opt = {}) {
     }
 
 
+    //guardList, jsftp之list於數據連線關閉即回呼, 早於LIST之最終回應; 清單為空時自行造出code為451之錯誤, 與伺服器回應之451(處理中止)同碼(規則R-LS-01):
+    //  ①數據連線關閉後等到最終回應才回呼, 最終回應為錯誤碼(400以上)者以該回應拒絕(不論已收到多少列);
+    //  ②jsftp自行造出者為空資料夾, 最終回應非錯誤碼時以空清單回呼;
+    //  ③jsftp於數據連線關閉前即回報之其他錯誤照其原行為
+    function guardList(client) {
+        let { list, getPasvSocket, execute } = client
+        let calling = null //正同步執行jsftp之list者, 供辨識LIST指令屬於哪一次呼叫(併發列舉同一路徑時指令文字相同)
+        let waits = new Set() //進行中之列舉各自之onReply; 共用一個常駐監聽(逐次掛上者, 併發數多時Node印出MaxListenersExceededWarning)
+        client.on('data', (res) => {
+            for (let onReply of [...waits]) {
+                onReply(res)
+            }
+        })
+        let runAs = (call, fn) => {
+            calling = call
+            try {
+                fn()
+            }
+            finally {
+                calling = null
+            }
+        }
+        client.getPasvSocket = function(callback) {
+            let call = calling
+            getPasvSocket.call(this, call === null ? callback : (...args) => runAs(call, () => callback(...args)))
+        }
+        client.execute = function(action, callback) {
+            if (calling !== null && String(action).startsWith('list ')) {
+                calling.callback = callback
+            }
+            return execute.call(this, action, callback)
+        }
+        client.list = function(path, callback) {
+            let call = { callback: null }
+            let started = false //已收到傳輸開始之標記(125、150), 其後jsftp已將指令移出佇列
+            let reply = null //LIST之最終回應
+            let closed = null //數據連線關閉後之清單
+
+            let finish = (err, listing) => {
+                waits.delete(onReply)
+                callback(err, listing)
+            }
+            let check = () => {
+                if (closed === null || reply === null) {
+                    return
+                }
+                if (reply.code >= 400) {
+                    finish(Object.assign(new Error(reply.text), { code: reply.code }))
+                    return
+                }
+                finish(null, closed.listing)
+            }
+
+            //onReply, 控制連線之回應; jsftp於發出此事件後才處理, 此時佇列首即待回應之指令
+            let onReply = (res) => {
+                let head = get(client, ['commandQueue', 0], null)
+                if (!started) {
+                    if (head === null || call.callback === null || head.callback !== call.callback) {
+                        return
+                    }
+                    if (res.isMark) {
+                        started = res.code === 125 || res.code === 150
+                        reply = null //標記之前所記者屬前一次傳輸
+                        return
+                    }
+                }
+                else if (reply !== null || res.isMark || (head !== null && !codesList.includes(res.code))) {
+                    return
+                }
+                else if (head === null) {
+                    client.ignoreCmdCode = null //最終回應抵達時佇列已空者, jsftp不清除其「略過下一個226」之登記, 其後未回標記即以226結束之列舉會被略過而使佇列停住
+                }
+                reply = res
+                check()
+            }
+
+            waits.add(onReply)
+            runAs(call, () => {
+                list.call(client, path, (err, listing) => {
+                    if (err && !isEmptyListing(err)) {
+                        finish(err)
+                        return
+                    }
+                    closed = { listing: err ? '' : listing }
+                    check()
+                })
+            })
+        }
+    }
+
+
     //openLink, 建立一條新連線(conn與重新連線共用), 收到伺服器之歡迎訊息(220)才算就緒
     function openLink() {
         let client = newJsftp()
         let link = connKeeper.genLink(client, hardDestroy)
         guardExecute(link)
+        guardList(client)
 
         //'error', 常駐監聽: 控制連線之錯誤(連不上、被重置等)無監聽者時EventEmitter拋出使行程中止
         client.on('error', (err) => {
@@ -274,14 +380,8 @@ function CoreFTP(opt = {}) {
         }
         //onClosed, 列舉(LIST退路)自開數據連線, 控制連線中斷時一併釋放(否則殘留至jsftp之閒置逾時, 行程無法退出)
         let onClosed = (l) => l.release()
+        //空資料夾為空清單; 伺服器回應之451(處理中止)與其他錯誤碼同為拒絕, 不當成空資料夾(guardList)
         let res = await reqOn(link, send, { op: 'ftpLs', limit: timeLimit, msgTimeout: `ftpLs timeout[${timeLimit}]`, stage: 'ls', trace, onClosed })
-            .catch((err) => {
-                //有些伺服器會回傳empty string(由jsftp.js提示), 故可能無法進行ls列舉, 且其回傳: Could not retrieve a file listing for ooo
-                if (get(err, 'code') === 451) {
-                    return [] //視為資料夾內無任何資料夾與檔案
-                }
-                return Promise.reject(err)
-            })
 
         res = map(res, (v) => {
             v.mtime = listMs2time(v.time)

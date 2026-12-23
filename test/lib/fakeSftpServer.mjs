@@ -1,3 +1,4 @@
+import crypto from 'crypto'
 import fs from 'fs'
 import path from 'path'
 import ssh2 from 'ssh2'
@@ -7,22 +8,29 @@ let { Server, utils } = ssh2
 let { STATUS_CODE, OPEN_MODE, flagsToString } = utils.sftp
 
 
-//hostKey, 主機金鑰於行程內只產生一次並共用;
+//genHostKey, 產生一把主機金鑰, 回傳{ private, fingerprint }, fingerprint為自公鑰文字(ssh-ed25519 AAAA...)算出之OpenSSH指紋;
 //ssh2之utils.generateKeyPairSync('ed25519')所產私鑰偶有無法解析者(實測5000次中14次'Malformed OpenSSH private key', ssh2 1.17.0), 此時new Server拋錯而測試偶發失敗,
 //故產生後以utils.parseKey驗證, 不可解析者重產(有界)
-let hostKey = null
-let getHostKey = () => {
-    if (hostKey !== null) {
-        return hostKey
-    }
+let genHostKey = () => {
     for (let i = 0; i < 20; i++) {
         let kp = utils.generateKeyPairSync('ed25519')
         if (!(utils.parseKey(kp.private) instanceof Error)) {
-            hostKey = kp.private
-            return hostKey
+            let blob = Buffer.from(kp.public.split(' ')[1], 'base64')
+            let fingerprint = 'SHA256:' + crypto.createHash('sha256').update(blob).digest('base64').replace('=', '')
+            return { private: kp.private, fingerprint }
         }
     }
     throw new Error('can not generate a parsable host key')
+}
+
+
+//getHostKey, 未指定金鑰之伺服器於行程內共用同一把
+let hostKey = null
+let getHostKey = () => {
+    if (hostKey === null) {
+        hostKey = genHostKey()
+    }
+    return hostKey
 }
 
 
@@ -59,6 +67,7 @@ let versionWithPosixRename = (() => {
  * @param {String} [opt.password='p1'] 輸入允許登入之密碼字串，預設'p1'
  * @param {Integer} [opt.port=0] 輸入監聽port正整數，預設0代表由系統指派可用port
  * @param {String} [opt.home='/'] 輸入登入後之目前資料夾(伺服器端絕對路徑)字串, 相對路徑與REALPATH('.')以此解析，預設'/'
+ * @param {Object} [opt.hostKey] 輸入主機金鑰物件(fakeSftpServer.genHostKey所產生)，未給時用行程內共用者
  * @param {Boolean} [opt.posixRename=true] 輸入是否宣告並支援posix-rename@openssh.com擴充布林值，預設true
  * @param {Function} [opt.hooks.OPENDIR] 輸入OPENDIR攔截函數，收到{ client, path, respond }；不呼叫respond()模擬停滯
  * @param {Function} [opt.hooks.READDIR] 輸入READDIR攔截函數，收到{ client, respond, reply, path }(path為所列資料夾之客戶端路徑)；不呼叫respond()模擬停滯，reply(list)改以指定之項目陣列回應列表(項目為檔名字串或{ name, dir, size })
@@ -75,7 +84,7 @@ let versionWithPosixRename = (() => {
  * @param {Function} [opt.hooks.RENAME] 輸入RENAME與posix-rename攔截函數，收到{ client, from, to, posix, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
  * @param {Function} [opt.hooks.REMOVE] 輸入REMOVE攔截函數，收到{ client, path, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
  * @param {Function} [opt.hooks.AUTH] 輸入認證攔截函數，收到{ method, n }(n為第幾條連線，自1起)；回傳false即拒絕認證(模擬重新連線被拒)，回傳Promise則待其resolve後照原版處理(模擬認證停滯)
- * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、操作紀錄陣列ops、全部請求紀錄陣列reqs、目前連線數函數nClient、累計連線數函數nAccept、
+ * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、操作紀錄陣列ops、全部請求紀錄陣列reqs、主機金鑰指紋字串fingerprint、收到之認證要求紀錄陣列auths(元素為{ n, method }，method為'password'者即已收到密碼)、目前連線數函數nClient、累計連線數函數nAccept、
  *  伺服器主動斷線函數dropClients(待各客戶端連線關閉後resolve)、等待連線數降至n之函數waitClients(n)、案末以RST中斷現有連線之函數abort與關閉伺服器函數close
  */
 let fakeSftpServer = async(opt = {}) => {
@@ -104,8 +113,11 @@ let fakeSftpServer = async(opt = {}) => {
     //clients, 記錄連線中之客戶端, 供close時斷線(停滯情境之客戶端未quit時, 不斷線則server.close不結束)
     let clients = new Set()
 
-    //hostKeys, 執行期即時生成(行程內共用, 見getHostKey)
-    let hk = getHostKey()
+    //hostKeys, 執行期即時生成(未指定者行程內共用, 見getHostKey)
+    let hk = opt.hostKey || getHostKey()
+
+    //auths, 依序記錄收到之認證要求{ n, method }, 供斷言「未收到密碼」
+    let auths = []
 
     //home, 登入後之目前資料夾
     let home = opt.home || '/'
@@ -492,7 +504,7 @@ let fakeSftpServer = async(opt = {}) => {
     }
 
     //srv
-    let srv = new Server({ hostKeys: [hk] }, (client) => {
+    let srv = new Server({ hostKeys: [hk.private] }, (client) => {
         nAccept++
         clients.add(client)
         client.on('close', () => {
@@ -501,6 +513,7 @@ let fakeSftpServer = async(opt = {}) => {
         })
         let n = nAccept
         client.on('authentication', (ctx) => {
+            auths.push({ n, method: ctx.method })
             let proc = () => {
                 if (ctx.method === 'password' && ctx.username === username && ctx.password === password) {
                     ctx.accept()
@@ -593,6 +606,8 @@ let fakeSftpServer = async(opt = {}) => {
         port: srv.address().port,
         ops,
         reqs,
+        fingerprint: hk.fingerprint,
+        auths,
         nClient: () => clients.size,
         nAccept: () => nAccept,
         dropClients,
@@ -601,6 +616,9 @@ let fakeSftpServer = async(opt = {}) => {
         close,
     }
 }
+
+
+fakeSftpServer.genHostKey = genHostKey
 
 
 export default fakeSftpServer

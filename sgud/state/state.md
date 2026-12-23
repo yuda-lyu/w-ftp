@@ -128,3 +128,15 @@
 - **現況**:`downloadViaTemp.tempStem`(下載暫存區、跨磁碟暫存名、上傳暫存名共用)之截短經 wsemi `strleft` 之 `opt.byUtf8Bytes`,不自寫截短迴圈;暫存名之逐值結果不變(規則 R-DL-04、R-UL-01).晚於 1.0.115 之改動,依賴 wsemi `^1.9.118`.
 - **測試**:`test/unit-download-via-temp.test.mjs` 之 `暫存名基底截短(tempStem)…` 案(與改版前之逐碼點算法逐值對拍).
 - **最近一次驗證**:2026-12-19(本機 Windows、wsemi 1.9.118):全套 1260 案,1258 通過、2 略過、0 失敗,連跑 2 次;eslint(`src`、`test`)0;改動行之機械變異 5 個全殺.
+
+## SFTP 主機金鑰核對與 FTP 列舉之 451
+
+- **現況**:規則 R-CN-07、R-LS-01 皆已實作(見 `sgud/rule/rulebook.md`);晚於 1.0.119 之改動.
+  - 建構設定 `hostFingerprint`(OpenSSH 格式之指紋字串或其非空陣列):首次連線與自動重新連線皆於送出帳號密碼前核對,不符以固定訊息 `host key fingerprint mismatch` 拒絕;給了而無效或連線方式不是 SFTP 者建構即拋錯;未給者不核對,照舊連線.
+  - `onTrace` 之 `hostKey` 事件(僅 SFTP)帶實際協商之主機金鑰指紋與是否已核對,供使用者取得要填之值.
+  - FTP `ls`、`syncToLocal`、`syncToRemote`:`LIST` 之最終回應為錯誤碼(400 以上)者一律拒絕,只有 jsftp 於清單為空時自行造出者為空資料夾;以數據連線列舉時待伺服器之最終回應才完成.
+- **測試**:`test/unit-host-key.test.mjs`、`test/api-sftp-host-key.test.mjs`、`test/api-ftp-ls-451.test.mjs`、`test/unit-conn-opt.test.mjs` 之 `hostFingerprint` 案;夾具 `fakeSftpServer`(`opt.hostKey`、`genHostKey`、回傳之 `fingerprint` 與 `auths`)、`fakeFtpServer`(`LIST` 與 `hooks.LIST`)、`connTestKit` 之 `switchProxy`(同一位址換接另一台伺服器).
+- **已知缺口**:
+  - 上傳中途斷線後為清理暫存檔而重新連線時,指紋不符只反映為上傳錯誤之「暫存檔未清除」後綴與 `reconnect` 之 `ok: false`,下一個操作才回固定訊息(README〈SFTP host key〉).
+  - 真實 FTP／SFTP 伺服器未實測(只以假伺服器).
+- **最近一次驗證**:2026-12-24(本機 Windows、wsemi 1.9.125):受影響之測試檔逐檔執行,0 失敗;全套未跑;變異 32 項全殺.

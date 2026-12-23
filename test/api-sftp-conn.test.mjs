@@ -39,6 +39,9 @@ describe('api-sftp-conn', function() {
         }
     }
 
+    //evHost, 未設定hostFingerprint時, 建立連線者於送出密碼前收到之事件(規則R-CN-07)
+    let evHost = (srv) => ({ type: 'hostKey', fingerprint: srv.fingerprint, verified: false })
+
     //connected
     let connected = async (name, { server = {}, client = {} } = {}) => {
         let c = prepareDirs(fdBase, name)
@@ -135,7 +138,7 @@ describe('api-sftp-conn', function() {
                 await resolved(srv.dropClients(), 'drop')
                 let rec = recorder()
                 assert.strict.deepEqual((await resolved(ftp.ls('.', { onTrace: rec.onTrace }), 'ls')).map((v) => v.name), ['a.txt'])
-                assert.strict.deepEqual(rec.evs, [{ type: 'reconnect', ok: true }])
+                assert.strict.deepEqual(rec.evs, [evHost(srv), { type: 'reconnect', ok: true }])
                 await resolved(srv.dropClients(), 'drop2')
                 assert.strict.deepEqual(await resolved(ftp.isFile('./a.txt'), 'isFile'), true)
                 assert.strict.deepEqual(srv.nAccept(), 3)
@@ -155,7 +158,7 @@ describe('api-sftp-conn', function() {
             fs.writeFileSync(`${c.fdLocal}/f.txt`, 'NEW')
             let rec = recorder()
             assert.strict.deepEqual(await resolved(ftp.upload(`${c.fdLocal}/f.txt`, './t.txt', null, { onTrace: rec.onTrace }), 'upload'), 'ok')
-            assert.strict.deepEqual(rec.evs[0], { type: 'reconnect', ok: true })
+            assert.strict.deepEqual(rec.evs.slice(0, 2), [evHost(srv), { type: 'reconnect', ok: true }])
             assert.strict.deepEqual(fs.readFileSync(`${c.fdSrv}/t.txt`, 'utf8'), 'NEW')
         })
 
@@ -214,7 +217,7 @@ describe('api-sftp-conn', function() {
                 let rec = recorder()
                 let e = await rejected(ftp.upload(`${c.fdLocal}/f.txt`, './f.txt', null, { onTrace: rec.onTrace }), 'upload')
                 assert.strict.deepEqual(e, restoreMsg('ftpUpload', code), name)
-                assert.strict.deepEqual(rec.evs, [{ type: 'reconnect', ok: false }])
+                assert.strict.deepEqual(rec.evs, [evHost(srv), { type: 'reconnect', ok: false }])
                 assert.strict.deepEqual(await rejected(ftp.upload(`${c.fdLocal}/f.txt`, './f.txt'), '再次'), notInit)
                 assert.strict.deepEqual(tree(c.fdSrv), before, '不得寫入任何位置')
                 assert.strict.deepEqual(srv.ops, [])
@@ -310,7 +313,7 @@ describe('api-sftp-conn', function() {
             let rec2 = recorder()
             let rs = await resolved(ftp.ls('.', { onTrace: rec2.onTrace }), 'ls2')
             assert.strict.deepEqual(rs.map((v) => v.name), ['a.txt'])
-            assert.strict.deepEqual(rec2.evs, [{ type: 'reconnect', ok: true }])
+            assert.strict.deepEqual(rec2.evs, [evHost(srv), { type: 'reconnect', ok: true }])
         })
 
         it('逾時後併發操作只建立一條新連線', async function() {
@@ -328,7 +331,7 @@ describe('api-sftp-conn', function() {
             ]), 'all')
             assert.strict.deepEqual([rs[0], rs[1], rs[3]], [true, true, '/'])
             assert.strict.deepEqual(srv.nAccept(), 2)
-            assert.strict.deepEqual(rec.evs, [{ type: 'reconnect', ok: true }])
+            assert.strict.deepEqual(rec.evs, [{ type: 'reconnect', ok: true }], '併入他方之嘗試者不另收hostKey')
         })
 
         it('重新連線進行中另行conn: 該操作改用新連線(待其就緒), conn不受影響', async function() {
@@ -422,7 +425,7 @@ describe('api-sftp-conn', function() {
             deny = true
             let rec = recorder()
             assert.strict.deepEqual(await rejected(ftp.isFile('./a.txt', { onTrace: rec.onTrace }), 'isFile', 15000), 'ftpStat: can not reconnect to the server (AUTHENTICATION)')
-            assert.strict.deepEqual(rec.evs, [{ type: 'reconnect', ok: false }])
+            assert.strict.deepEqual(rec.evs, [evHost(srv), { type: 'reconnect', ok: false }])
             fs.writeFileSync(`${c.fdLocal}/f.txt`, 'x')
             assert.strict.deepEqual(await rejected(ftp.upload(`${c.fdLocal}/f.txt`, './f.txt'), 'upload', 15000), 'ftpUpload: can not reconnect to the server (AUTHENTICATION)')
             deny = false
@@ -488,7 +491,7 @@ describe('api-sftp-conn', function() {
             st.on = false
             let rec2 = recorder()
             assert.strict.deepEqual(await resolved(ftp.download('./a.txt', `${c.fdLocal}/a.txt`, null, { onTrace: rec2.onTrace }), 'download2'), 'ok')
-            assert.strict.deepEqual(rec2.evs[0], { type: 'reconnect', ok: true })
+            assert.strict.deepEqual(rec2.evs.slice(0, 2), [evHost(srv), { type: 'reconnect', ok: true }])
         })
 
         it('download傳輸停滯: 銷毀本次連線使fastGet中止, 暫存清除, 其後可下載', async function() {

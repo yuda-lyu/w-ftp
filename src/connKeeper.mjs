@@ -40,11 +40,16 @@ function codeOfConn(err) {
 }
 
 
+//codeHostKey, 主機金鑰指紋與設定不符之死因代碼(SFTP, 規則R-CN-07); 首次連線與重新連線皆回同一句固定訊息msgHostKey
+let codeHostKey = 'HOST_KEY_MISMATCH'
+let msgHostKey = `host key fingerprint mismatch`
+
+
 //固定訊息
 let msgClosed = (op, code) => `${op}: the connection to the server is closed (${code})`
 let msgFailed = (op, code) => `${op}: the connection to the server failed (${code})`
-let msgConnect = (code) => `ftpConn: can not connect to the server (${code})`
-let msgReconnect = (op, code) => `${op}: can not reconnect to the server (${code})`
+let msgConnect = (code) => code === codeHostKey ? msgHostKey : `ftpConn: can not connect to the server (${code})`
+let msgReconnect = (op, code) => code === codeHostKey ? msgHostKey : `${op}: can not reconnect to the server (${code})`
 let msgRestore = (op, code) => `${op}: can not restore the working directory after reconnecting (${code}), please use 'conn' to construct FTP`
 
 
@@ -247,10 +252,10 @@ function reqLink(link, run, o) {
  * 取消(reconnect之setCancel所給函數, 他方已併入同一嘗試者不取消; cancelPending(old)供quit)後之要求者另起新嘗試, 重放中取消者一併清空連線
  *
  * @param {Object} o 輸入設定物件
- * @param {Function} o.open 輸入建立新連線之函數, 回傳連線包裝物件(已setReady)
+ * @param {Function} o.open 輸入建立新連線之函數(trace), 回傳連線包裝物件(已setReady); trace為發起本次連線者之觀察回調或null, 供送出連線期間之事件(如SFTP之'hostKey')
  * @param {Function} [o.replay=null] 輸入重新連線後重放使用者狀態之函數(link, timeLimit), reject之值若帶code(數字或固定詞彙字串)即列入還原失敗之訊息
  * @param {Integer} o.timeLimit 輸入逾時毫秒
- * @returns {Object} 回傳{ current(), connect(trace), refuse(), acquire(op, trace), reconnect(old, o), cancelPending(old), clearIf(link) }
+ * @returns {Object} 回傳{ current(), connect(trace), refuse(), acquire(op, trace), reconnect(old, { setCancel, trace }), cancelPending(old), clearIf(link) }
  */
 function connKeeper({ open, replay = null, timeLimit }) {
     let current = null
@@ -279,7 +284,7 @@ function connKeeper({ open, replay = null, timeLimit }) {
         }
         let link = null
         try {
-            link = open()
+            link = open(trace)
         }
         catch (err) {
             let code = codeOfConn(err)
@@ -319,10 +324,10 @@ function connKeeper({ open, replay = null, timeLimit }) {
     }
 
     //attempt, 一次重新連線嘗試, reject{ kind: 'connect'|'replay'|'replaced', code }
-    let attempt = async (old, entry, setCancel) => {
+    let attempt = async (old, entry, { setCancel, trace = null }) => {
         let link = null
         try {
-            link = open()
+            link = open(trace)
         }
         catch (err) {
             return Promise.reject({ kind: 'connect', code: codeOfConn(err) })
@@ -377,7 +382,7 @@ function connKeeper({ open, replay = null, timeLimit }) {
         return link
     }
 
-    //reconnect, 為死連線old重新連線, resolve{ link, reconnected }; 目前連線已非old者改用目前連線(reconnected為false)
+    //reconnect, 為死連線old重新連線, resolve{ link, reconnected }; 目前連線已非old者改用目前連線(reconnected為false); 連線期間之事件送往發起嘗試者之o.trace(併入者不另收)
     let reconnect = async (old, o = {}) => {
         if (current === null) {
             return Promise.reject({ kind: 'quit', code: 'CLOSED' })
@@ -402,7 +407,7 @@ function connKeeper({ open, replay = null, timeLimit }) {
         }
         let entry = { old, p: null, joined: 0, replaying: false, cancel: null }
         pending = entry
-        entry.p = attempt(old, entry, o.setCancel)
+        entry.p = attempt(old, entry, o)
             .then((link) => {
                 return { link, reconnected: true }
             })
@@ -446,7 +451,7 @@ function connKeeper({ open, replay = null, timeLimit }) {
             }
             let r = null
             try {
-                r = await reconnect(link)
+                r = await reconnect(link, { trace })
             }
             catch (e) {
                 let kind = get(e, 'kind')
@@ -488,6 +493,7 @@ function msgOfReconnect(op, e) {
 
 
 connKeeper.msgNotInit = msgNotInit
+connKeeper.codeHostKey = codeHostKey
 connKeeper.codeOfConn = codeOfConn
 connKeeper.msgClosed = msgClosed
 connKeeper.msgFailed = msgFailed

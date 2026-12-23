@@ -14,6 +14,7 @@ import readConnOpt from '../src/readConnOpt.mjs'
 //  §4 V4鍵層: opt為一般物件而某鍵讀取拋錯, 一般之鍵取預設、嚴格鍵拒`invalid opt.<鍵>: must be <種類>`;
 //  §3 K3、§11: hostname、username、password為必須之字串、transportation與fdDownloadTemp(寫入目標之路徑)給了而無效即拒, 訊息為固定詞彙不回顯傳入值(V19、V20);
 //    port、timeLimit依K3視為未給而取預設(判準同改前: port為正整數、timeLimit為數字且大於0)
+//  hostFingerprint(安全類, 規則R-CN-07): 未給不驗證; 給了而無效、或連線方式不是SFTP者即拒, 不改用預設
 describe('unit-conn-opt', function() {
 
     let fdBase = './test/_tmp/unit-conn-opt'
@@ -26,6 +27,11 @@ describe('unit-conn-opt', function() {
     let msgFdNul = 'invalid opt.fdDownloadTemp: must not contain a NUL character'
     let msgTr = `invalid opt.transportation: must be one of 'FTP', 'SFTP'`
     let msgStr = (k) => `invalid opt.${k}: must be a non-empty string`
+    let msgFp = `invalid opt.hostFingerprint: must be an OpenSSH fingerprint ('SHA256:' and 43 base64 characters without '=') or a non-empty array of them`
+    let msgFpUse = `invalid opt.hostFingerprint: must be used together with opt.transportation 'SFTP'`
+
+    //fps, 有效之主機金鑰指紋
+    let fps = ['SHA256:UH2yLv36dBlCbink5jY34U50kWJRi+p2eUCcjCvk91s', 'SHA256:f+qysgNdePQcsBsct9bopHEuaWEAKj3i7pCzu9t4TMg']
 
     //thrownOf, 執行f並回傳其拋出之錯誤訊息(未拋錯回null)
     let thrownOf = (f) => {
@@ -123,7 +129,7 @@ describe('unit-conn-opt', function() {
             assert.strict.ok(thrownOf(() => WFtp(Object.assign(() => {}, { ...base, transportation: 'X' }))) === msgOpt)
         })
 
-        it('接線: opt經wsemi getOptReader讀取(只以自有屬性描述子取值, 不經get、has、ownKeys陷阱), 讀取之鍵集合恰為建構設定之7鍵與debug, 每鍵只取一次(WFtp與Core各取各鍵, 無重複)', function() {
+        it('接線: opt經wsemi getOptReader讀取(只以自有屬性描述子取值, 不經get、has、ownKeys陷阱), 讀取之鍵集合恰為建構設定之8鍵與debug, 每鍵只取一次(WFtp與Core各取各鍵, 無重複)', function() {
             for (let tr of ['FTP', 'SFTP']) {
                 let desc = []
                 let other = []
@@ -151,9 +157,9 @@ describe('unit-conn-opt', function() {
                 for (let k of desc) {
                     cnt[k] = (cnt[k] || 0) + 1
                 }
-                assert.strict.deepEqual(Object.keys(cnt).sort(), ['debug', 'fdDownloadTemp', 'hostname', 'password', 'port', 'timeLimit', 'transportation', 'username'], `${tr}: 讀取之鍵集合須恰為7鍵與debug(證明經wsemi讀取器), 不得讀extra`)
+                assert.strict.deepEqual(Object.keys(cnt).sort(), ['debug', 'fdDownloadTemp', 'hostFingerprint', 'hostname', 'password', 'port', 'timeLimit', 'transportation', 'username'], `${tr}: 讀取之鍵集合須恰為8鍵與debug(證明經wsemi讀取器), 不得讀extra`)
                 for (let k of Object.keys(cnt)) {
-                    if (k !== 'debug') { //debug於每個讀取器建立時讀(WFtp與Core各一個讀取器)
+                    if (k !== 'debug') { //debug於每個讀取器建立時讀(readConnOpt之三個函數各一個讀取器)
                         assert.strict.ok(cnt[k] === 1, `${tr}: 鍵${k}須只取一次(實際${cnt[k]})`)
                     }
                 }
@@ -186,8 +192,8 @@ describe('unit-conn-opt', function() {
             }
         }
 
-        it('多鍵無效時之順序同改前: transportation、hostname、username、password、fdDownloadTemp', function() {
-            let all = { transportation: 'X', hostname: '', username: '', password: '', fdDownloadTemp: '' }
+        it('多鍵無效時之順序同改前: transportation、hostname、username、password、fdDownloadTemp, 其後hostFingerprint', function() {
+            let all = { transportation: 'X', hostname: '', username: '', password: '', fdDownloadTemp: '', hostFingerprint: '' }
             assert.strict.ok(thrownOf(() => WFtp(all)) === msgTr)
             all.transportation = 'FTP'
             assert.strict.ok(thrownOf(() => WFtp(all)) === msgStr('hostname'))
@@ -198,6 +204,10 @@ describe('unit-conn-opt', function() {
             all.password = 'p'
             assert.strict.ok(thrownOf(() => WFtp(all)) === msgFd)
             all.fdDownloadTemp = './ok'
+            assert.strict.ok(thrownOf(() => WFtp(all)) === msgFpUse)
+            all.transportation = 'SFTP'
+            assert.strict.ok(thrownOf(() => WFtp(all)) === msgFp)
+            delete all.hostFingerprint
             assert.strict.ok(thrownOf(() => WFtp(all)) === null)
         })
 
@@ -250,6 +260,75 @@ describe('unit-conn-opt', function() {
                 }
             }
             assert.strict.ok(!fs.existsSync(fd), '建構不得建立暫存區(首次下載時才建立)')
+        })
+
+    })
+
+    describe('WFtp建構: hostFingerprint(嚴格鍵, 只適用於SFTP, 規則R-CN-07)', function() {
+
+        //badFps, 給了而無效之值
+        let badFps = () => {
+            let s = fps[0]
+            let sparse = [s]
+            sparse.length = 2
+            return [
+                ...badStrs(),
+                ['結尾帶=', `${s}=`], ['缺前綴', s.slice(7)], ['前綴大小寫不符', s.replace('SHA256', 'sha256')], ['MD5格式', 'MD5:16:27:ac:a5:76:28:2d:36:63:1b:56:4d:eb:df:a6:48'],
+                ['少一字元', s.slice(0, -1)], ['多一字元', `${s}A`], ['前後空白', ` ${s}`], ['結尾換行', `${s}\n`], ['內含空白', s.replace('Lv', 'L ')], ['base64url字元', s.replace('+', '-')],
+                ['末字元之多餘位元不為0', `${s.slice(0, -1)}t`], ['ssh-keygen -lf之整行', `256 ${s} no comment (ED25519)`], ['公鑰本身', 'ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIB3Z1wk8HJ7USt1bMXc4vCxMveGYsmoaJQpN6JRZ6duH'],
+                ['陣列含無效者', [s, `${s}=`]], ['陣列含undefined', [s, undefined]], ['稀疏陣列', sparse], ['巢狀陣列', [[s]]], ['Set', new Set([s])], ['類陣列', { 0: s, length: 1 }],
+            ]
+        }
+
+        it('SFTP: 有效之字串與非空陣列可建構; 未給(undefined、null、鍵不存在)照舊可建構', function() {
+            for (let v of [fps[0], [fps[0]], fps, undefined, null]) {
+                assert.strict.ok(thrownOf(() => WFtp({ ...base, transportation: 'SFTP', hostFingerprint: v })) === null, `hostFingerprint=${String(v)}`)
+            }
+            assert.strict.ok(thrownOf(() => WFtp({ ...base, transportation: 'SFTP' })) === null)
+        })
+
+        it('SFTP: 給了而無效即拋固定訊息, 不改用預設(不驗證), 不回顯傳入值', function() {
+            for (let [label, v] of badFps()) {
+                assert.strict.ok(thrownOf(() => WFtp({ ...base, transportation: 'SFTP', hostFingerprint: v })) === msgFp, `hostFingerprint為${label}`)
+            }
+            assert.strict.ok(thrownOf(() => WFtp(getterThrow('hostFingerprint', { ...base, transportation: 'SFTP' }))) === msgFp, '讀取拋錯')
+            let bad = [fps[0]]
+            Object.defineProperty(bad, 0, {
+                get: () => {
+                    throw new Error('SECRET-ERR')
+                }
+            })
+            assert.strict.ok(thrownOf(() => WFtp({ ...base, transportation: 'SFTP', hostFingerprint: bad })) === msgFp, '元素讀取拋錯')
+        })
+
+        it('FTP(含未給transportation者): 給了即拒, 不論其值是否有效(該設定不會生效); 未給照舊可建構', function() {
+            for (let tr of ['FTP', undefined, null]) {
+                for (let v of [fps[0], fps, '', 0, false, []]) {
+                    assert.strict.ok(thrownOf(() => WFtp({ ...base, transportation: tr, hostFingerprint: v })) === msgFpUse, `transportation=${String(tr)}`)
+                }
+                assert.strict.ok(thrownOf(() => WFtp(getterThrow('hostFingerprint', { ...base, transportation: tr }))) === msgFpUse, '讀取拋錯')
+                for (let v of [undefined, null]) {
+                    assert.strict.ok(thrownOf(() => WFtp({ ...base, transportation: tr, hostFingerprint: v })) === null)
+                }
+            }
+        })
+
+        it('readHostFingerprint之回傳: 未給為null, 給了為各指紋之雜湊(依序); 檢查之值即使用之值(陣列其後被改寫、元素第二次讀取不同者不影響)', function() {
+            let rf = (v) => readConnOpt.readHostFingerprint({ hostFingerprint: v }, 'SFTP')
+            let hex = (ds) => ds.map((d) => `SHA256:${d.toString('base64').replace('=', '')}`)
+            assert.strict.deepEqual([rf(undefined), rf(null), readConnOpt.readHostFingerprint(undefined, 'SFTP'), readConnOpt.readHostFingerprint({}, 'FTP')], [null, null, null, null])
+            assert.strict.deepEqual(hex(rf(fps[0])), [fps[0]])
+            assert.strict.deepEqual(hex(rf(fps)), fps)
+            let vs = [...fps]
+            let ds = rf(vs)
+            vs[0] = 'x'
+            assert.strict.deepEqual(hex(ds), fps)
+            let n = 0
+            let once = [fps[0]]
+            Object.defineProperty(once, 0, {
+                get: () => (n++ === 0 ? fps[0] : fps[1])
+            })
+            assert.strict.deepEqual([hex(rf(once)), n], [[fps[0]], 1])
         })
 
     })
@@ -376,9 +455,11 @@ describe('unit-conn-opt', function() {
             assert.strict.ok((src('WFtp.mjs').match(/readConnOpt\.readTransportation\(opt\)/g) || []).length === 1)
             assert.strict.ok((src('CoreFTP.mjs').match(/readConnOpt\(opt, 21\)/g) || []).length === 1)
             assert.strict.ok((src('CoreSFTP.mjs').match(/readConnOpt\(opt, 22\)/g) || []).length === 1)
+            assert.strict.ok((src('CoreFTP.mjs').match(/readConnOpt\.readHostFingerprint\(opt, 'FTP'\)/g) || []).length === 1)
+            assert.strict.ok((src('CoreSFTP.mjs').match(/readConnOpt\.readHostFingerprint\(opt, 'SFTP'\)/g) || []).length === 1)
             let s = src('readConnOpt.mjs')
             assert.strict.ok(/import getOptReader from 'wsemi\/src\/getOptReader\.mjs'/.test(s))
-            assert.strict.ok((s.match(/getOptReader\(tag, opt\)/g) || []).length === 2, 'readTransportation與readConnOpt各取一個讀取器')
+            assert.strict.ok((s.match(/getOptReader\(tag, opt\)/g) || []).length === 3, 'readTransportation、readConnOpt與readHostFingerprint各取一個讀取器')
             assert.strict.ok(!/from 'lodash/.test(s), 'readConnOpt不得匯入lodash')
             assert.strict.deepEqual(scanDirect(s), [], 'readConnOpt不得直取opt(只經讀取器)')
         })

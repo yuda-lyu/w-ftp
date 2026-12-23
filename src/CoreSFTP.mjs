@@ -26,6 +26,7 @@ import uploadViaTemp from './uploadViaTemp.mjs'
 import connKeeper from './connKeeper.mjs'
 import chkRemoteArg from './chkRemoteArg.mjs'
 import readConnOpt from './readConnOpt.mjs'
+import hostKey from './hostKey.mjs'
 import callUserCb from './callUserCb.mjs'
 import genOpErr from './genOpErr.mjs'
 
@@ -39,6 +40,10 @@ function CoreSFTP(opt = {}) {
     //hostname, port, username, password, timeLimit, fdDownloadTemp, 建構設定經wsemi getOptReader讀取(單一擁有者readConnOpt, 規則R-OPT-02、R-OPT-03):
     //  hostname、username、password、fdDownloadTemp為嚴格鍵(無效即拋錯, opt非一般物件拋'invalid opt: must be a readable object'), 訊息為固定詞彙, 不回顯傳入值; port、timeLimit無效時改用預設
     let { hostname, port, username, password, timeLimit, fdDownloadTemp } = readConnOpt(opt, 22)
+
+
+    //hostDigests, 使用者指定之主機金鑰指紋(opt.hostFingerprint)之雜湊陣列, 未給為null(不驗證); 嚴格鍵, 無效即拋錯
+    let hostDigests = readConnOpt.readHostFingerprint(opt, 'SFTP')
 
 
     //toOpErr, 伺服器回應與傳輸錯誤轉為固定訊息與code之Error, 原錯誤(遮罩憑證)置於errOrigin(規則R-MSG-02)
@@ -62,13 +67,14 @@ function CoreSFTP(opt = {}) {
     }
 
 
-    //sftpConnect, 以本實例之設定連線(conn與重新連線共用)
-    function sftpConnect(client) {
+    //sftpConnect, 以本實例之設定連線(conn與重新連線共用); hostVerifier由ssh2於金鑰交換時以主機公鑰呼叫, 回傳false即中止連線(早於送出帳號密碼)
+    function sftpConnect(client, hostVerifier) {
         return client.connect({
             host: hostname, //hostname or ip
             port, // defaults to 22
             username,
             password,
+            hostVerifier,
             // forceIPv4: false, // boolean (optional) Only connect via IPv4 address
             // forceIPv6: false, // boolean (optional) Only connect via IPv6 address
             // agent: process.env.SSH_AGENT, // string - Path to ssh-agent's UNIX socket
@@ -102,8 +108,8 @@ function CoreSFTP(opt = {}) {
     }
 
 
-    //openLink, 建立一條新連線(conn與重新連線共用)
-    function openLink() {
+    //openLink, 建立一條新連線(conn與重新連線共用), trace為發起者之觀察回調或null
+    function openLink(trace) {
 
         //client, 全域監聽改為不輸出(ssh2-sftp-client預設把伺服器斷線與錯誤原文寫至console), 連線狀態由本套件監看
         let client = new SFTPClient('sftp', { error: () => {}, end: () => {}, close: () => {} })
@@ -113,7 +119,25 @@ function CoreSFTP(opt = {}) {
         client.client.on('end', () => link.markDead('CLOSED'))
         client.client.on('close', () => link.markDead('CLOSED'))
 
-        link.setReady(sftpConnect(client)
+        //hostVerifier, 核對主機金鑰(規則R-CN-07): 有設定而不符者先登記死因再拒絕(其後ssh2之錯誤不覆寫死因), 未設定者照舊連線
+        let digest = null
+        let hostVerifier = (key) => {
+            digest = hostKey.digestOf(key)
+            if (hostDigests !== null && !hostKey.isMatch(hostDigests, digest)) {
+                link.markDead(connKeeper.codeHostKey)
+                return false
+            }
+            return true
+        }
+
+        //handshake, 首次金鑰交換完成(伺服器已以簽章證明持有該金鑰)而尚未送出帳號密碼時觸發; 其後之重新協商不再送事件
+        client.client.once('handshake', () => {
+            if (trace) {
+                trace('hostKey', { fingerprint: hostKey.format(digest), verified: hostDigests !== null })
+            }
+        })
+
+        link.setReady(sftpConnect(client, hostVerifier)
             .then(() => {
                 client.sftp.once('close', () => link.markDead('CLOSED')) //僅sftp子系統通道關閉者亦視為連線中斷
             }, (err) => {
@@ -928,6 +952,7 @@ function CoreSFTP(opt = {}) {
                         setCancel: (fn) => {
                             cancel = fn
                         },
+                        trace: emit,
                     })
                 }
                 catch (e) {

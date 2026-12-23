@@ -232,6 +232,42 @@ async function halfOpenProxy(portTarget) {
 
 
 /**
+ * 啟動可切換目標之轉送代理, 使同一hostname與port於重新連線後連到另一個伺服器(模擬伺服器換鑰或遭冒充)
+ *
+ * @param {Integer} portTarget 輸入初始目標port
+ * @returns {Promise} 回傳Promise，resolve回傳{ port, to(port), close }, to只影響其後之新連線
+ */
+async function switchProxy(portTarget) {
+    let socks = new Set()
+    let srv = net.createServer((c) => {
+        let s = net.createConnection(portTarget, '127.0.0.1')
+        for (let [a, b] of [[c, s], [s, c]]) {
+            socks.add(a)
+            a.on('error', () => {})
+            a.on('close', () => {
+                socks.delete(a)
+                b.destroy()
+            })
+            a.pipe(b)
+        }
+    })
+    await new Promise((resolve) => srv.listen(0, '127.0.0.1', resolve))
+    return {
+        port: srv.address().port,
+        to: (port) => {
+            portTarget = port
+        },
+        close: () => {
+            for (let s of socks) {
+                s.destroy()
+            }
+            return new Promise((resolve) => srv.close(resolve))
+        },
+    }
+}
+
+
+/**
  * 斷言promise於ms內reject, 回傳錯誤值; 未結束或resolve即拋錯(訊息固定, 不內插錯誤值以外之內容)
  *
  * @param {Promise} p 輸入promise
@@ -295,4 +331,4 @@ function sentSince(proto, srv, n0) {
 }
 
 
-export { prepareDirs, put, tree, newClient, harness, muteServer, refusedPort, halfOpenProxy, rejected, resolved, sentSince }
+export { prepareDirs, put, tree, newClient, harness, muteServer, refusedPort, halfOpenProxy, switchProxy, rejected, resolved, sentSince }
