@@ -3,6 +3,7 @@ import assert from 'assert'
 import { mock } from 'node:test'
 import { recorder, signal, gate, settleWithin, catchUnhandled } from './lib/dlTestKit.mjs'
 import { prepareDirs, put, tree, harness, muteServer, refusedPort, halfOpenProxy, rejected, resolved } from './lib/connTestKit.mjs'
+import SFTPClient from 'ssh2-sftp-client'
 import w from 'wsemi'
 
 
@@ -298,6 +299,47 @@ describe('api-sftp-conn', function() {
             assert.strict.deepEqual(srv.nAccept(), 2)
         })
 
+        it('SFTP通道之就緒與結束通知於同一批封包到達: 該次連線失敗(CLOSED)並關閉連線, 不留下無法使用之連線; 其後可再連線', async function() {
+            let { srv, ftp } = await connected('eof-at-ready')
+            await resolved(ftp.quit(), 'quit')
+            await resolved(srv.waitClients(0), 'quit後連線須關閉', 5000)
+            let connect = SFTPClient.prototype.connect
+            mock.method(SFTPClient.prototype, 'connect', async function(...args) {
+                let r = await connect.apply(this, args)
+                this.sftp.push(null) //ssh2收到通道結束通知時即如此呼叫; 'end'於此發出, 早於本套件取得就緒結果
+                return r
+            })
+            assert.strict.deepEqual(await rejected(ftp.conn(), 'conn'), 'ftpConn: can not connect to the server (CLOSED)')
+            await resolved(srv.waitClients(0), '該連線須關閉', 5000)
+            mock.restoreAll()
+            assert.strict.deepEqual(await resolved(ftp.conn(), 'conn2'), 'ok')
+            assert.strict.deepEqual([srv.nAccept(), srv.nClient()], [3, 1])
+        })
+
+        for (let [name, way] of [['關閉SFTP通道', 'close'], ['送出SFTP通道之結束通知', 'eof']]) {
+            it(`ls進行中伺服器只${name}而連線未斷: 同斷線, 且關閉該連線不殘留; 下一個操作重新連線`, async function() {
+                let n = 0
+                let hooks = {
+                    OPENDIR: ({ chan, respond }) => {
+                        if (n++ === 0) {
+                            chan[way]()
+                            return
+                        }
+                        respond()
+                    },
+                }
+                let { c, srv, ftp } = await connected(`drop-ls-${way}`, {
+                    client: { timeLimit: 60000 },
+                    server: { hooks },
+                })
+                put(c.fdSrv, 'a.txt', 'abc')
+                assert.strict.deepEqual(await rejected(ftp.ls('.'), 'ls'), 'ftpLs: the connection to the server is closed (CLOSED)')
+                await resolved(srv.waitClients(0), '該連線須關閉', 5000)
+                assert.strict.deepEqual((await resolved(ftp.ls('.'), 'ls2')).map((v) => v.name), ['a.txt'])
+                assert.strict.deepEqual([srv.nAccept(), srv.nClient()], [2, 1])
+            })
+        }
+
     })
 
     describe('各操作之timeLimit: 到時reject並銷毀本次所用之連線, 其後操作重新連線', function() {
@@ -494,7 +536,7 @@ describe('api-sftp-conn', function() {
             assert.strict.deepEqual(rec2.evs.slice(0, 2), [evHost(srv), { type: 'reconnect', ok: true }])
         })
 
-        it('download傳輸停滯: 銷毀本次連線使fastGet中止, 暫存清除, 其後可下載', async function() {
+        it('download傳輸停滯: 銷毀本次連線以中止傳輸, 暫存清除, 其後可下載', async function() {
             let st = stall()
             let un = catchUnhandled()
             let { c, srv, ftp } = await connected('to-dl-read', { server: { hooks: { READ: st.hook } } })

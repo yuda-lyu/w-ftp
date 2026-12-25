@@ -522,6 +522,21 @@ describe('unit-download-via-temp', function() {
             }
         })
 
+        it('傳輸端回報之遠端大小(開檔後所得): 與先前查得者不同即以該大小拒絕; 相同、未回報或非整數者只核對先前查得者', async function() {
+            for (let [k, r, ok] of [['more', buf.length + 1, false], ['less', buf.length - 1, false], ['zero', 0, false], ['same', buf.length, true], ['none', undefined, true], ['str', '5', true], ['nan', NaN, true]]) {
+                let fp = prepOut(`size-open-${k}`)
+                let rec = recorder()
+                let v = await settleWithin(run(fp, async (fpTemp) => {
+                    await writeAll()(fpTemp)
+                    return r
+                }, { optCall: { onTrace: rec.onTrace } }), 5000)
+                assert.strict.deepEqual([v.settled, v.ok, v.err], [true, ok, ok ? null : `ftpDownload: downloaded size[${buf.length}] does not match remote size[${r}], fpLocal is not changed`], k)
+                assert.strict.deepEqual(rec.evs.filter((e) => e.type === 'verify'), [{ type: 'verify', ok, size: buf.length, sizeRemote: ok ? buf.length : r }], k)
+                assertFile(fp, ok ? buf : OLD, k)
+                assert.strict.deepEqual(listDir(fdTemp), [], k)
+            }
+        })
+
         it('暫存區無法建立(其路徑為既有檔案): reject, 不呼叫傳輸函數, 舊檔不動', async function() {
             let fp = prepOut('u4')
             let fdBad = `${fdBase}/bad-temp`

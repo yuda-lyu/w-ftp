@@ -69,18 +69,20 @@ let versionWithPosixRename = (() => {
  * @param {String} [opt.home='/'] 輸入登入後之目前資料夾(伺服器端絕對路徑)字串, 相對路徑與REALPATH('.')以此解析，預設'/'
  * @param {Object} [opt.hostKey] 輸入主機金鑰物件(fakeSftpServer.genHostKey所產生)，未給時用行程內共用者
  * @param {Boolean} [opt.posixRename=true] 輸入是否宣告並支援posix-rename@openssh.com擴充布林值，預設true
- * @param {Function} [opt.hooks.OPENDIR] 輸入OPENDIR攔截函數，收到{ client, path, respond }；不呼叫respond()模擬停滯
+ * @param {Function} [opt.hooks.OPENDIR] 輸入OPENDIR攔截函數，收到{ client, path, respond, chan }(chan見CLOSE)；不呼叫respond()模擬停滯
  * @param {Function} [opt.hooks.READDIR] 輸入READDIR攔截函數，收到{ client, respond, reply, path }(path為所列資料夾之客戶端路徑)；不呼叫respond()模擬停滯，reply(list)改以指定之項目陣列回應列表(項目為檔名字串或{ name, dir, size })
  * @param {Function} [opt.hooks.RESOLVE] 輸入客戶端路徑解析函數，收到客戶端路徑字串，回傳字串即以該實體路徑取代原版解析(供模擬回報任意名稱之伺服器仍能供應其內容)，回傳非字串照原版
  * @param {Function} [opt.hooks.REALPATH] 輸入REALPATH攔截函數，收到{ client, path, respond }；不呼叫respond()模擬停滯
  * @param {Function} [opt.hooks.MKDIR] 輸入MKDIR攔截函數，收到{ client, path, respond }；不呼叫respond()模擬停滯
  * @param {Object} [opt.hooks={}] 輸入測試用之攔截函數物件，未給之鍵行為同原版，預設{}
- * @param {Function} [opt.hooks.READ] 輸入READ攔截函數，收到{ handle, offset, len, client, respond }，handle為該檔開啟代號字串(每次OPEN不同)，呼叫respond()即依原版回應；可延後呼叫(模擬停滯)、或不呼叫而以client.end()斷線(模擬傳輸中途斷線)
- * @param {Function} [opt.hooks.OPEN] 輸入OPEN攔截函數，收到{ client, path, write, respond, fail }，呼叫respond()即依原版回應、fail()回傳失敗；可延後呼叫(模擬停滯於開啟遠端檔)
+ * @param {Function} [opt.hooks.READ] 輸入READ攔截函數，收到{ handle, offset, len, client, respond, fail, send, chan }，handle為該檔開啟代號字串(每次OPEN不同)，呼叫respond()即依原版回應；可延後呼叫(模擬停滯)、或不呼叫而以client.end()斷線(模擬傳輸中途斷線)；respond(n)只回前n位元組(0為檔尾，模擬一次只回部分或檔案變短)、fail(code)回傳狀態碼(預設4)、send(buf)以任意內容回應
+ * @param {Function} [opt.hooks.OPEN] 輸入OPEN攔截函數，收到{ client, path, write, respond, fail, chan }，呼叫respond()即依原版回應、fail(code)回傳狀態碼(預設4)；可延後呼叫(模擬停滯於開啟遠端檔)
+ * @param {Function} [opt.hooks.FSTAT] 輸入FSTAT攔截函數，收到{ client, path, respond, fail, chan }，呼叫respond()即依原版回應、respond(attrs)改以指定之屬性物件回應、fail(code)回傳狀態碼(預設4)
+ * @param {Function} [opt.hooks.CLOSE] 輸入CLOSE攔截函數，收到{ client, path, respond, fail, chan }，呼叫respond()即依原版回應、fail(code)回傳狀態碼(預設4)，兩者皆關閉該檔；各攔截函數之chan為SFTP通道之操作：chan.close()只關閉通道而連線照舊、chan.eof()只送出通道之結束通知
  * @param {Function} [opt.hooks.WRITE] 輸入WRITE攔截函數，收到{ client, path, offset, len, respond, fail }，呼叫respond()寫入並回應OK、fail()回傳失敗；可不呼叫(模擬停滯)、或以client.end()斷線
  * @param {Function} [opt.hooks.STAT] 輸入STAT與LSTAT攔截函數，收到{ client, path, respond, fail }，呼叫respond()即依原版回應、fail()回傳失敗；可延後呼叫(模擬停滯於查詢遠端檔案資訊)
  * @param {Function} [opt.hooks.statSize] 輸入STAT與LSTAT回報大小之改寫函數，收到(實際大小, 客戶端路徑)回傳回報大小(FSTAT不改寫)，供模擬遠端回報大小與實際傳輸大小不符
- * @param {Function} [opt.hooks.attrs] 輸入STAT、LSTAT與READDIR回報屬性之改寫函數，收到(屬性物件, 客戶端路徑或檔名)回傳回報之屬性物件，供模擬不回報時間屬性(無atime、mtime)之伺服器
+ * @param {Function} [opt.hooks.attrs] 輸入STAT、LSTAT與READDIR回報屬性之改寫函數，收到(屬性物件, 客戶端路徑或檔名, 請求名稱)回傳回報之屬性物件(請求名稱為'STAT'、'LSTAT'或'READDIR')，供模擬不回報時間屬性(無atime、mtime)之伺服器與連結檔
  * @param {Function} [opt.hooks.RENAME] 輸入RENAME與posix-rename攔截函數，收到{ client, from, to, posix, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
  * @param {Function} [opt.hooks.REMOVE] 輸入REMOVE攔截函數，收到{ client, path, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
  * @param {Function} [opt.hooks.AUTH] 輸入認證攔截函數，收到{ method, n }(n為第幾條連線，自1起)；回傳false即拒絕認證(模擬重新連線被拒)，回傳Promise則待其resolve後照原版處理(模擬認證停滯)
@@ -194,13 +196,19 @@ let fakeSftpServer = async(opt = {}) => {
             }
         })
 
+        //chan, 只對SFTP通道之操作(連線照舊), 供模擬伺服器端之SFTP程序先行結束
+        let chan = {
+            close: () => sftp.end(),
+            eof: () => sftp._protocol.channelEOF(sftp.outgoing.id),
+        }
+
         //codeStatus, 依Node錯誤碼取SFTP狀態碼
         let codeStatus = (err) => {
             return err && err.code === 'ENOENT' ? STATUS_CODE.NO_SUCH_FILE : STATUS_CODE.FAILURE
         }
 
         //onStat, STAT與LSTAT行為相同, 因不支援連結檔
-        let onStat = (id, p) => {
+        let onStat = (id, p, name) => {
             let respond = () => {
                 try {
                     let attrs = toAttrs(fs.statSync(toReal(p)))
@@ -208,7 +216,7 @@ let fakeSftpServer = async(opt = {}) => {
                         attrs.size = hooks.statSize(attrs.size, p)
                     }
                     if (typeof hooks.attrs === 'function') {
-                        attrs = hooks.attrs(attrs, p)
+                        attrs = hooks.attrs(attrs, p, name)
                     }
                     sftp.attrs(id, attrs)
                 }
@@ -364,16 +372,26 @@ let fakeSftpServer = async(opt = {}) => {
             respond()
         })
 
-        sftp.on('STAT', onStat)
+        sftp.on('STAT', (id, p) => onStat(id, p, 'STAT'))
 
-        sftp.on('LSTAT', onStat)
+        sftp.on('LSTAT', (id, p) => onStat(id, p, 'LSTAT'))
 
         sftp.on('FSTAT', (id, h) => {
             let hd = handles[h.toString()]
             if (!hd || hd.type !== 'file') {
                 return sftp.status(id, STATUS_CODE.FAILURE)
             }
-            sftp.attrs(id, toAttrs(fs.fstatSync(hd.fd)))
+            let respond = (attrs) => {
+                sftp.attrs(id, attrs || toAttrs(fs.fstatSync(hd.fd)))
+            }
+            let fail = (code = STATUS_CODE.FAILURE) => {
+                sftp.status(id, code)
+            }
+            if (typeof hooks.FSTAT === 'function') {
+                hooks.FSTAT({ client, path: hd.path, respond, fail, chan })
+                return
+            }
+            respond()
         })
 
         sftp.on('OPENDIR', (id, p) => {
@@ -391,7 +409,7 @@ let fakeSftpServer = async(opt = {}) => {
                 sftp.handle(id, Buffer.from(key))
             }
             if (typeof hooks.OPENDIR === 'function') {
-                hooks.OPENDIR({ client, path: p, respond })
+                hooks.OPENDIR({ client, path: p, respond, chan })
                 return
             }
             respond()
@@ -413,7 +431,7 @@ let fakeSftpServer = async(opt = {}) => {
                     return {
                         filename: name,
                         longname: `${mark}rw-r--r-- 1 user user ${stat.size} Jan 1 00:00 ${name}`,
-                        attrs: typeof hooks.attrs === 'function' ? hooks.attrs(toAttrs(stat), name) : toAttrs(stat),
+                        attrs: typeof hooks.attrs === 'function' ? hooks.attrs(toAttrs(stat), name, 'READDIR') : toAttrs(stat),
                     }
                 })
                 sftp.name(id, names)
@@ -461,11 +479,11 @@ let fakeSftpServer = async(opt = {}) => {
                     sftp.status(id, codeStatus(err))
                 }
             }
-            let fail = () => {
-                sftp.status(id, STATUS_CODE.FAILURE)
+            let fail = (code = STATUS_CODE.FAILURE) => {
+                sftp.status(id, code)
             }
             if (typeof hooks.OPEN === 'function') {
-                hooks.OPEN({ client, path: p, write, respond, fail })
+                hooks.OPEN({ client, path: p, write, respond, fail, chan })
                 return
             }
             respond()
@@ -478,14 +496,20 @@ let fakeSftpServer = async(opt = {}) => {
             }
             let buf = Buffer.alloc(len)
             let nRead = fs.readSync(hd.fd, buf, 0, len, offset) //先讀出, 延後回應時檔案已被關閉亦可回應
-            let respond = () => {
-                if (nRead === 0) {
+            let respond = (n = nRead) => {
+                if (n === 0) {
                     return sftp.status(id, STATUS_CODE.EOF)
                 }
-                sftp.data(id, buf.subarray(0, nRead))
+                sftp.data(id, buf.subarray(0, Math.min(n, nRead)))
+            }
+            let fail = (code = STATUS_CODE.FAILURE) => {
+                sftp.status(id, code)
+            }
+            let send = (b) => {
+                sftp.data(id, b)
             }
             if (typeof hooks.READ === 'function') {
-                hooks.READ({ handle: h.toString(), offset, len, client, respond })
+                hooks.READ({ handle: h.toString(), offset, len, client, respond, fail, send, chan })
                 return
             }
             respond()
@@ -494,11 +518,18 @@ let fakeSftpServer = async(opt = {}) => {
         sftp.on('CLOSE', (id, h) => {
             let key = h.toString()
             let hd = handles[key]
-            if (hd && hd.type === 'file') {
-                fs.closeSync(hd.fd)
+            let end = (code) => {
+                if (handles[key] === hd && hd && hd.type === 'file') { //延後回應者, 斷線時已關閉
+                    fs.closeSync(hd.fd)
+                }
+                delete handles[key]
+                sftp.status(id, code)
             }
-            delete handles[key]
-            sftp.status(id, STATUS_CODE.OK)
+            if (typeof hooks.CLOSE === 'function' && hd) {
+                hooks.CLOSE({ client, path: hd.path, respond: () => end(STATUS_CODE.OK), fail: (code = STATUS_CODE.FAILURE) => end(code), chan })
+                return
+            }
+            end(STATUS_CODE.OK)
         })
 
     }

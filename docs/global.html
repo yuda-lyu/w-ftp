@@ -146,7 +146,7 @@
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line784">line 784</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line785">line 785</a>
     </li></ul></dd>
     
 
@@ -1570,7 +1570,7 @@ fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line582">line 582</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line583">line 583</a>
     </li></ul></dd>
     
 
@@ -1887,13 +1887,14 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
 遠端大小無法取得(FTP之SIZE指令失敗，或SIZE之回覆不是非負整數)時無從核對是否下載完整，直接reject(<code>ftpDownload: can not get the size of file fpRemote</code>)而不傳輸；fpLocal為既有資料夾時於傳輸前即reject(<code>ftpDownload: fpLocal is a directory, fpLocal is not changed</code>)；改名遇占用(EPERM、EBUSY、EACCES，Windows下常為防毒掃描)時最多嘗試5次(每次失敗後等待200毫秒乘嘗試次數)，用盡仍失敗即刪除暫存檔並reject。
 暫存區內逾24小時未更新、符合上述暫存檔名格式、行程id對應之行程已不存在者(本行程與他行程仍存在者皆不清)，視為崩潰殘留，由本行程於首次使用該暫存區時清除(之後同一行程最多每小時清一次)；不符格式之檔不動。
 傳輸失敗(含連線中斷)、逾時、大小不符或無法移動時，刪除暫存檔並reject，fpLocal之舊檔不動(不存在者仍不存在)。
-逾時自傳輸開始起計(WFtp之opt.timeLimit，預設60000毫秒，SFTP亦受其約束，大檔須自行給較大值)，到時即reject(訊息<code>ftpDownload timeout[timeLimit]</code>)並刪除暫存檔名；查詢遠端檔案資訊之階段另受同一timeLimit約束，伺服器於該階段停滯時同樣逾時。逾時時銷毀本次所用之連線(FTP含數據socket；SFTP以此中止fastGet)，同一連線上同時進行之其他操作一併失敗；下一個操作自動重新連線，故逾時後可直接重試同一檔(暫存檔名每次唯一)。</p></li></ul></dd>
+失敗值(固定詞彙，不含路徑與伺服器訊息)：傳輸失敗為Error(見README之Errors)，訊息<code>ftpDownload: transfer failed (&lt;code&gt;), fpLocal is not changed</code>，<code>code</code>為原錯誤之code(FTP回應碼與SFTP狀態碼為數字，本機寫入失敗為Node之錯誤代碼如<code>ENOSPC</code>)，<code>errOrigin</code>為原錯誤；其餘為字串：連線中斷<code>ftpDownload: the connection to the server is closed (&lt;code&gt;)</code>，大小不符<code>ftpDownload: downloaded size[N] does not match remote size[M], fpLocal is not changed</code>(SFTP於查詢時與開檔後之大小不同者亦同)，無法移動<code>ftpDownload: can not move the downloaded file to fpLocal (&lt;code&gt;), fpLocal is not changed</code>。
+逾時自傳輸開始起計(WFtp之opt.timeLimit，預設60000毫秒，SFTP亦受其約束，大檔須自行給較大值)，到時即reject(訊息<code>ftpDownload timeout[timeLimit]</code>)並刪除暫存檔名；查詢遠端檔案資訊之階段另受同一timeLimit約束，伺服器於該階段停滯時同樣逾時。逾時時銷毀本次所用之連線(FTP含數據socket；SFTP以此中止傳輸)，同一連線上同時進行之其他操作一併失敗；下一個操作自動重新連線，故逾時後可直接重試同一檔(暫存檔名每次唯一)。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line281">line 281</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line282">line 282</a>
     </li></ul></dd>
     
 
@@ -2319,7 +2320,7 @@ test()
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>下載單一檔案之共用流程(SFTP與FTP共用, 單一擁有者): 先寫入暫存區之本次專用暫存檔, 傳輸成功結束且本地大小等於遠端大小才移至fpLocal; 失敗、逾時、大小不符皆刪除暫存檔並reject, fpLocal之舊檔不動</p>
-<p>逾時: 自傳輸開始起計時timeLimit毫秒, 到時即reject(<code>ftpDownload timeout[timeLimit]</code>), 並呼叫傳輸端登記之中止函數(FTP為銷毀數據socket; SFTP無法中止, 傳輸可能於背景續行),
+<p>逾時: 自傳輸開始起計時timeLimit毫秒, 到時即reject(<code>ftpDownload timeout[timeLimit]</code>), 並呼叫傳輸端登記之中止函數(兩協定皆銷毀本次所用之連線, FTP含數據socket),
 其後傳輸結束時一律只刪暫存檔、不移至fpLocal; 暫存檔名每次唯一, 故逾時後重試同一檔不與背景傳輸相撞</p>
 <p>opt.onTrace事件(type): 'sweep'({ removed })、'temp'({ act: 'create'|'remove', ok })、'timeout'({ timeLimit, stage })、'transfer'({ ok, late })、'verify'({ ok, size, sizeRemote })、'retry'({ n, code })、'move'({ mode: 'rename'|'copy' });
 逾時後之'transfer'(late為true)與'temp'(act為'remove')於promise已reject後才發生, 供得知背景傳輸已結束且暫存檔已清</p></li></ul></dd>
@@ -2580,7 +2581,7 @@ test()
 
             
 
-            <td class="description last"><p>輸入傳輸函數(fpTemp, ctl), 回傳Promise, 傳輸成功結束才resolve; ctl.setAbort(fn)登記逾時時呼叫之中止函數, ctl.active()於逾時後回傳false</p></td>
+            <td class="description last"><p>輸入傳輸函數(fpTemp, ctl), 回傳Promise, 傳輸成功結束才resolve, 開檔後另得遠端大小者以該整數resolve(與fileSize不同即拒); ctl.setAbort(fn)登記逾時時呼叫之中止函數, ctl.active()於逾時後回傳false</p></td>
         </tr>
 
     
@@ -6408,7 +6409,7 @@ test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line535">line 535</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line536">line 536</a>
     </li></ul></dd>
     
 
@@ -7385,7 +7386,7 @@ test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line624">line 624</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line625">line 625</a>
     </li></ul></dd>
     
 
@@ -9967,7 +9968,7 @@ fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line490">line 490</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line491">line 491</a>
     </li></ul></dd>
     
 
@@ -10161,7 +10162,7 @@ Windows另拒含冒號、Windows檔名不允許之字元(&lt; &gt; &quot; | ? * 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line394">line 394</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line395">line 395</a>
     </li></ul></dd>
     
 
@@ -10676,7 +10677,7 @@ FTP另拒fdRemote首尾含空白或資料夾段結尾含空白者，及本機檔
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line446">line 446</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line447">line 447</a>
     </li></ul></dd>
     
 
@@ -11158,7 +11159,7 @@ fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: mu
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line340">line 340</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line341">line 341</a>
     </li></ul></dd>
     
 
@@ -12285,7 +12286,7 @@ look回'file'、'other'(非檔案)、'absent'(確認不存在)或'unknown'(伺�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Thu Dec 24 2026 05:58:01 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Sat Dec 26 2026 07:15:06 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

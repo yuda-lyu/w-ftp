@@ -9,7 +9,7 @@ import fakeSftpServer from './lib/fakeSftpServer.mjs'
 import { genBytes, listDir, recorder, settleWithin, gate, signal, assertFile, catchUnhandled, deadPid } from './lib/dlTestKit.mjs'
 
 
-//SFTP下載先寫入暫存區, 確定完成(傳輸成功且本地大小等於遠端大小)才移至目標(真實WFtp經假SFTP伺服器, 不替身fastGet)
+//SFTP下載先寫入暫存區, 確定完成(傳輸成功且本地大小等於遠端大小)才移至目標(真實WFtp經假SFTP伺服器, 不替身傳輸函數)
 //規格(使用端需求, 2026-11-26): 下載各檔應先存放到暫存區, 確定完成後才移動至目標區內; 暫存路徑可由外部指定;
 //  中斷、逾時、大小不符時刪除暫存殘檔並reject, 目標不得出現殘檔, 目標之舊檔不動; 跨磁碟須可行; timeLimit須生效, 逾時後背景傳輸不得移至目標且暫存最終被清除;
 //  逾時或斷線後同一實例可quit再conn重用, 重試同一檔不與背景傳輸相撞
@@ -20,7 +20,7 @@ describe('api-sftp-download-temp', function() {
     let fdSrv = `${fdBase}/srv`
     let fdOut = `${fdBase}/out`
 
-    //big, 10塊32768位元組加123位元組, 使fastGet並行讀取多塊
+    //big, 10塊32768位元組加123位元組, 使下載並行讀取多塊
     let nBig = 10 * 32768 + 123
     let bufBig = genBytes(nBig, 1)
     let offLast = 10 * 32768 //最後一塊之位移
@@ -169,8 +169,7 @@ describe('api-sftp-download-temp', function() {
                     ctx.respond() //第2次連線起正常
                     return
                 }
-                //fastGet依檔案大小並行10塊(位移0至9塊), 第10塊於前塊完成後才請求;
-                //只回第9塊與第10塊(最後一塊)後斷線, 其前之塊未寫入
+                //各塊並行請求; 只回第9塊與第10塊(最後一塊)後斷線, 其前之塊未到
                 if (ctx.offset >= 9 * 32768) {
                     ctx.respond()
                 }
@@ -347,7 +346,6 @@ describe('api-sftp-download-temp', function() {
         assert.strict.deepEqual(listDir(fdTemp), []) //逾時當下即刪除暫存檔名(檔案開啟中亦可)
         let rq = await settleWithin(ftp.quit(), 5000)
         assert.strict.deepEqual(rq.settled, true, '逾時後quit須結束')
-        //quit斷線後, ssh2之fastGet對停滯中之請求可能永不回呼(實測15秒內未結束), 故不等待'transfer'事件, 只斷言檔案狀態
         assert.strict.deepEqual(listDir(fdTemp), [])
         assert.strict.deepEqual(rec.evs.some((e) => e.type === 'move'), false)
         assertFile(`${fd}/big.bin`, OLD, '目標須為舊檔')

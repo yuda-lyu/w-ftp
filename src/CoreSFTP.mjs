@@ -139,7 +139,14 @@ function CoreSFTP(opt = {}) {
 
         link.setReady(sftpConnect(client, hostVerifier)
             .then(() => {
-                client.sftp.once('close', () => link.markDead('CLOSED')) //僅sftp子系統通道關閉者亦視為連線中斷
+
+                //就緒與通道結束於同一批封包到達者, 'end'於此之前已發出(連線亦關閉者client.sftp已被清除): 視為本次連線失敗
+                if (get(client, 'sftp.readable') !== true) {
+                    return Promise.reject('CLOSED') //該連線由建立方銷毀
+                }
+
+                //僅sftp子系統通道關閉或只送出結束通知者亦視為連線中斷(其後不會再有回應; 關閉者亦先發出end), 並關閉該連線, 免於重新連線後殘留而使行程無法退出
+                client.sftp.once('end', () => link.destroy('CLOSED'))
             }, (err) => {
                 return Promise.reject(connKeeper.codeOfConn(err))
             }))
@@ -640,6 +647,165 @@ function CoreSFTP(opt = {}) {
     }
 
 
+    //sftpGetFile, 以ssh2之open、fstat、read、close並行讀取遠端檔寫入本機檔(取代fastGet: ssh2-sftp-client之fastGet把錯誤代碼一律改為ERR_GENERIC_CLIENT;
+    //  ssh2之fastGet於遠端檔傳輸中變短時重讀檔尾不止, 且待兩端檔案關閉後才回報錯誤, 其間斷線即失去原代碼或不回呼):
+    //  依位移順序寫入, 已要求而未寫入本機之塊至多nParallel個; 讀到檔尾而未足大小者提早結束; 以開檔後之大小resolve, 由大小核對判定; 結束恰一次, 且待本機檔關閉後才回報;
+    //  錯誤有代碼者(SFTP狀態碼、Node之錯誤代碼)原樣交出, 其後才斷線者不改變; 無代碼而連線已中斷者為固定訊息
+    function sftpGetFile(link, fpRemote, fpLocal, sizeStat, onReceived) {
+        let nParallel = 64
+        let nChunk = 32768
+        return new Promise((resolve, reject) => {
+            let sftp = link.client.sftp
+            if (!sftp) { //連線已關閉者由函式庫或本套件清為undefined
+                reject(connKeeper.msgClosed('ftpDownload', link.code || 'CLOSED'))
+                return
+            }
+            let handle = null
+            let writer = null
+            let size = sizeStat
+            let sizeEnd = 0 //實際可讀至之位移, 讀到檔尾時縮小
+            let posRead = 0
+            let posWrite = 0
+            let received = 0
+            let nHold = 0
+            let parts = new Map() //已讀得而前面之塊尚未到者
+            let done = false
+
+            let finish = (err) => {
+                if (done) {
+                    return
+                }
+                done = true
+                off()
+                if (handle !== null) {
+                    sftp.close(handle, () => {}) //盡力關閉遠端檔, 不等待回應
+                }
+                let end = () => err ? reject(err) : resolve(size)
+                if (writer === null) {
+                    end()
+                    return
+                }
+                writer.once('close', end)
+                writer.destroy()
+            }
+
+            //off, 連線死亡時結束(其後ssh2可能永不回呼)
+            let off = link.onDead(() => finish(connKeeper.msgClosed('ftpDownload', link.code)))
+
+            //fail, ssh2回報之錯誤; 無代碼者多為斷線所致, 延後一輪使死因通知(同一輪內必到)先以固定訊息結束
+            let fail = (err) => {
+                if (get(err, 'code') !== undefined) {
+                    finish(err)
+                    return
+                }
+                setImmediate(() => finish(err))
+            }
+
+            //read, 讀取位移at起之一塊, 伺服器只回部分者續讀, 讀到檔尾者縮小sizeEnd
+            let read = (at, buf, n) => {
+                sftp.read(handle, buf, n, buf.length - n, at + n, (err, nb) => {
+                    if (done || writer === null) { //writer為null表本機檔已寫完, 檔尾之後各塊之回應可能才到
+                        return
+                    }
+                    if (err) {
+                        fail(err)
+                        return
+                    }
+                    n += nb
+                    if (nb > 0 && n < buf.length) {
+                        read(at, buf, n)
+                        return
+                    }
+                    if (n < buf.length) {
+                        sizeEnd = Math.min(sizeEnd, at + n)
+                    }
+                    parts.set(at, buf.subarray(0, n))
+                    write()
+                })
+            }
+
+            //write, 依位移順序寫入已讀得之塊
+            let write = () => {
+                while (posWrite < sizeEnd && parts.has(posWrite)) {
+                    let b = parts.get(posWrite)
+                    parts.delete(posWrite)
+                    posWrite += b.length
+                    writer.write(b, (err) => {
+                        if (err) {
+                            finish(err) //於此即結束而不等writer之error事件(其待本機檔關閉後才發出, 其間斷線即失去此代碼)
+                        }
+                        if (done) {
+                            return
+                        }
+                        nHold--
+                        received += b.length
+                        onReceived(received, size)
+                        next()
+                    })
+                }
+                next()
+            }
+
+            //next, 補足並行之讀取; 全部寫入後關閉本機檔, 再關閉遠端檔
+            let next = () => {
+                if (received >= sizeEnd) {
+                    writer.end()
+                    return
+                }
+                while (nHold < nParallel && posRead < sizeEnd) {
+                    let at = posRead
+                    nHold++
+                    posRead = Math.min(at + nChunk, sizeEnd)
+                    read(at, Buffer.allocUnsafe(posRead - at), 0)
+                }
+            }
+
+            sftp.open(fpRemote, 'r', (errOpen, h) => {
+                if (errOpen) {
+                    fail(errOpen)
+                    return
+                }
+                if (done) {
+                    sftp.close(h, () => {})
+                    return
+                }
+                handle = h
+                sftp.fstat(h, (errStat, attrs) => {
+                    if (done) {
+                        return
+                    }
+
+                    //size, 開檔後之大小(與先前查得者不同時由大小核對拒絕); 查詢失敗(伺服器不支援)或未回報大小者用先前查得者, 因斷線而失敗者由死因通知結束
+                    let v = get(attrs, 'size')
+                    size = Number.isInteger(v) ? v : sizeStat
+                    sizeEnd = size
+
+                    writer = fs.createWriteStream(fpLocal)
+                    writer.on('error', finish)
+                    writer.on('close', () => {
+                        if (done) {
+                            return
+                        }
+                        writer = null
+
+                        //大小已知不符(讀到檔尾而不足, 或與先前查得者不同), 必由大小核對拒絕, 不等遠端檔關閉之回應(伺服器停滯時會成為逾時)
+                        if (sizeEnd < size || size !== sizeStat) {
+                            finish()
+                            return
+                        }
+
+                        let h = handle
+                        handle = null
+                        sftp.close(h, (err) => err ? fail(err) : finish())
+                    })
+                    next()
+                })
+            })
+
+        })
+    }
+
+
     async function ftpDownload(fpRemote, fpLocal, cbProcess = null, optCall = {}) {
 
         //pm
@@ -762,56 +928,30 @@ function CoreSFTP(opt = {}) {
             optCall,
             transfer: (fpTemp, ctl) => {
 
-                //逾時時銷毀本次所用之連線以中止傳輸(fastGet本身無中止介面)
+                //逾時時銷毀本次所用之連線以中止傳輸
                 ctl.setAbort(() => {
                     link.destroy('TIMEOUT')
                 })
 
-                return new Promise((resolve, reject) => {
-                    if (link.dead) {
-                        reject(connKeeper.msgClosed('ftpDownload', link.code))
-                        return
+                //sftpGetFile, 寫入暫存檔
+                return sftpGetFile(link, fpTarget, fpTemp, fileSize, (received, total) => {
+                    // console.log(received, total)
+                    // 32768 1384928
+                    // 65536 1384928
+                    // ...
+                    // 1384928 1384928
+
+                    //cbProcess, 結束(含逾時)後不再通知; 回調之同步拋錯與rejected promise皆忽略(經callUserCb; 此處為本機寫入之回呼, 拋錯會成為未捕捉之例外、rejection會成為unhandledRejection而使行程中止)
+                    if (isfun(cbProcess)) {
+                        let r = received / total * 100
+                        // console.log(`receving... ${dig((r), 1)}%`)
+                        callUserCb(cbProcess, {
+                            progress: r,
+                            name: getFileName(fpLocal),
+                            fpRemote,
+                            fpLocal,
+                        })
                     }
-
-                    //onDead, 連線銷毀後fastGet可能永不回呼; 其自身之錯誤(伺服器斷線)可能先行
-                    let off = link.onDead(() => {
-                        setImmediate(() => {
-                            reject(connKeeper.msgClosed('ftpDownload', link.code))
-                        })
-                    })
-
-                    //fastGet, 寫入暫存檔
-                    link.client.fastGet(fpTarget, fpTemp, {
-                        step: (total_transferred, chunk, total) => {
-                            // console.log(total_transferred, chunk, total)
-                            // 32768 32768 1384928
-                            // 65536 32768 1384928
-                            // ...
-                            // 1376256 32768 1384928
-                            // 1384928 8672 1384928
-
-                            //cbProcess, 逾時後不再通知; 回調之同步拋錯與rejected promise皆忽略(經callUserCb; 此處為ssh2之step回調, 拋錯會成為未捕捉之例外、rejection會成為unhandledRejection而使行程中止)
-                            if (isfun(cbProcess) && ctl.active()) {
-                                let r = total_transferred / total * 100
-                                // console.log(`receving... ${dig((r), 1)}%`)
-                                callUserCb(cbProcess, {
-                                    progress: r,
-                                    name: getFileName(fpLocal),
-                                    fpRemote,
-                                    fpLocal,
-                                })
-                            }
-
-                        },
-                    })
-                        .then((v) => {
-                            off()
-                            resolve(v)
-                        }, (err) => {
-                            off()
-                            reject(err)
-                        })
-
                 })
                     .catch(rejectTransfer(link, 'ftpDownload: transfer failed', ', fpLocal is not changed'))
 

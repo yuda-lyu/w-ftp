@@ -13,10 +13,11 @@
 
 ## 下載(`download`、`syncToLocal`;FTP 與 SFTP)
 
-- **現況**:規則 R-DL-01～R-DL-08 皆已實作(見 `sgud/rule/rulebook.md`;需求出處:使用端 Gitea #214):先寫暫存區、傳輸成功且大小相符才移至目標、失敗保留舊檔;`timeLimit` 生效(兩協定含 stat 階段),逾時銷毀本次所用之連線、下一個操作自動重新連線;SFTP 之 `syncToLocal` 轉交 opt;`opt.onTrace` 事件;暫存區崩潰殘留清理;移動遇占用有界重試.預設 `timeLimit` 仍為 60000 毫秒、預設暫存區 `./_wftpDownloadTemp`.
-- **測試**:`test/unit-download-via-temp.test.mjs`(共用流程之單元測試,傳輸以替身、逾時與重試間隔以假時鐘)、`test/api-sftp-download-temp.test.mjs`、`test/api-ftp-download-temp.test.mjs`(真實 `WFtp` 經假伺服器之接線案);夾具 `test/lib/dlTestKit.mjs`、`fakeSftpServer`(`hooks.READ`、`OPEN`、`STAT`、`statSize`)、`fakeFtpServer`(`hooks.RETR`).
-- **已知缺口**:跨磁碟之實機驗證須兩磁碟(本機單碟時該案略過);`syncToLocal` 遇第一個失敗即停(語意不改).
-- **最近一次驗證**:見下節〈連線生命週期〉.
+- **現況**:規則 R-DL-01～R-DL-08 與 R-DL-12 皆已實作(見 `sgud/rule/rulebook.md`;需求出處:使用端 Gitea #214、#416):先寫暫存區、傳輸成功且大小相符才移至目標、失敗保留舊檔;`timeLimit` 生效(兩協定含 stat 階段),逾時銷毀本次所用之連線、下一個操作自動重新連線;SFTP 之 `syncToLocal` 轉交 opt;`opt.onTrace` 事件;暫存區崩潰殘留清理;移動遇占用有界重試.預設 `timeLimit` 仍為 60000 毫秒、預設暫存區 `./_wftpDownloadTemp`.
+- **SFTP 之傳輸**(晚於 1.0.120):以 ssh2 並行讀取(`CoreSFTP` 之 `sftpGetFile`,不用 `fastGet`);失敗之 `err.code` 為伺服器之狀態碼(數字)或 Node 之錯誤代碼,傳輸中斷線為固定字串 `ftpDownload: the connection to the server is closed (<code>)`;遠端檔傳輸中變短、或查詢時與開檔後之大小不同者以大小不符拒絕(不等遠端關檔之回應);就緒時通道已結束者該次連線失敗(`CLOSED`);指向檔案之連結可下載;伺服器只結束 SFTP 通道者視為斷線並關閉該連線(各操作皆同).
+- **測試**:`test/unit-download-via-temp.test.mjs`(共用流程之單元測試,傳輸以替身、逾時與重試間隔以假時鐘)、`test/api-sftp-download-temp.test.mjs`、`test/api-ftp-download-temp.test.mjs`(真實 `WFtp` 經假伺服器之接線案)、`test/api-sftp-download-code.test.mjs`(SFTP 傳輸之各結束路徑與錯誤代碼);夾具 `test/lib/dlTestKit.mjs`、`fakeSftpServer`(`hooks.READ`、`OPEN`、`FSTAT`、`CLOSE`、`STAT`、`statSize`、`attrs`;各攔截之 `chan` 可只結束 SFTP 通道)、`fakeFtpServer`(`hooks.RETR`).
+- **已知缺口**:跨磁碟之實機驗證須兩磁碟(本機單碟時該案略過);`syncToLocal` 遇第一個失敗即停(語意不改);SFTP 傳輸之自動測試只用假伺服器;真實之 OpenSSH `sftp-server` 於 2026-12-26 以人工腳本實測(0～200,000,000 位元組內容相同、傳輸中斷線、傳輸中變短、中文檔名),其他廠牌之伺服器未實測.
+- **最近一次驗證**:2026-12-26(本機 Windows、wsemi 1.9.127,SFTP 傳輸之改動):受影響之測試檔 31 個逐檔執行,663 通過、0 失敗、2 pending(跨磁碟案、posix 檔名案,皆因本機環境略過);新增之 `api-sftp-download-code` 連跑 20 次無偶發;外審後之改動另經變異 8 項全殺;全套 1,373 通過、0 失敗、2 pending;變異 49 項殺 48、等價 1;下游 w-dwdata-ftp(446 通過)、w-dwdata-tweqmp(190 通過)以本版試跑無紅.其餘見下節〈連線生命週期〉.
 
 ## 上傳(`upload`、`syncToRemote`;FTP 與 SFTP)
 

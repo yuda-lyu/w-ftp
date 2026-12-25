@@ -70,8 +70,8 @@ describe('api-error-code', function() {
                 let fp = `${c.fdLocal}/${SECRET}.out`
                 put(c.fdLocal, `${SECRET}.out`, 'OLD')
                 let e = await rejected(ftp.download(`${SECRET}.bin`, fp), 'download')
-                //SFTP: ssh2-sftp-client之fastGet把傳輸錯誤一律改為代碼ERR_GENERIC_CLIENT(伺服器狀態碼只在其原文內)
-                chkErr(e, 'ftpDownload: transfer failed', proto === 'FTP' ? 425 : 'ERR_GENERIC_CLIENT', ', fpLocal is not changed')
+                //FTP為回應碼, SFTP為狀態碼(4即SSH_FX_FAILURE), 皆為數字
+                chkErr(e, 'ftpDownload: transfer failed', proto === 'FTP' ? 425 : 4, ', fpLocal is not changed')
                 assert.ok(e.errOrigin instanceof Error, '原錯誤須置於errOrigin')
                 if (proto === 'FTP') {
                     assert.ok(e.errOrigin.message.includes('can not open data connection'), e.errOrigin.message)
