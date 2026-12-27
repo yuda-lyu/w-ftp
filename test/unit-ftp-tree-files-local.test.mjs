@@ -133,8 +133,8 @@ describe('unit-ftp-tree-files-local', function() {
         }
     })
 
-    //規格(規則R-LK-01): 判不出指向處之連結, 與判不出是否位於原處之子資料夾(其內容未列舉), 皆整批以連結訊息拒絕, 不得靜默略過其內容;
-    //  兩者wsemi之linkKind分別為'file'與'none', 不能只以linkKind為'folder'或'dangling'判定
+    //規格(規則R-LK-01): 判不出指向處之連結整批以連結訊息拒絕(其linkKind為'file', 不能只以'folder'或'dangling'判定);
+    //  列舉時讀不到之子資料夾整批以帶系統錯誤碼之固定訊息拒絕, 不得靜默略過其內容
     it('判不出之項目(指向處取不到之目錄junction; lstat或實際位置取不到之子資料夾)整批拒絕, 上傳與下載方向同', async function() {
         let cases = [
             ['junction之stat回EPERM', fs, 'statSync', true],
@@ -175,7 +175,13 @@ describe('unit-ftp-tree-files-local', function() {
                 }
                 mock.restoreAll()
                 assert.ok(hit > 0, `替身須被走到(${label})`)
-                assert.strict.deepEqual(err, `${op}: invalid fdLocal: must not contain a link to a folder or a broken link`, label)
+                if (isJunction) {
+                    assert.strict.deepEqual(err, `${op}: invalid fdLocal: must not contain a link to a folder or a broken link`, label)
+                }
+                else {
+                    assert.ok(err instanceof Error, label)
+                    assert.strict.deepEqual([err.message, err.code], [`${op}: can not read fdLocal`, 'EPERM'], label)
+                }
             }
         }
     })

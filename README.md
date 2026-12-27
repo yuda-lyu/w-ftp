@@ -1132,6 +1132,10 @@ finally {
 ```
 
 ## Breaking changes
+Versions after 1.0.121:
+
+* **`syncToLocal` and `syncToRemote` report an unreadable folder inside `fdLocal` as such**: they reject before anything is sent with an `Error` whose message is `ftpSyncToLocal: can not read fdLocal` (`ftpSyncToRemote: ...`) and whose `code` is the system error code, for example `'EPERM'`. It used to be the message about links.
+
 Version 1.0.121:
 
 * **A failed SFTP download reports the real error code** (`download` and `syncToLocal`). `err.code` is the SFTP status code as a number (for example `3` or `4`) when the server refuses to open, read or close the file, and the Node error code (for example `'ENOSPC'`) when the local file cannot be written; the message carries the same code, for example `ftpDownload: transfer failed (3), fpLocal is not changed`. It used to be `'ERR_GENERIC_CLIENT'` for almost every failure. Code that compares `err.code` with that string must compare the number or the Node error code.

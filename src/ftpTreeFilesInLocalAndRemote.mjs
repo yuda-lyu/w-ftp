@@ -25,7 +25,7 @@ let msgLink = (op) => `${op}: invalid fdLocal: must not contain a link to a fold
 //readLocalFiles, 列舉結果中之檔案項目補上大小(跟進檔案連結, 傳其內容); items須以useLinkKind列舉(連結辨識由wsemi fsTreeFolder之linkKind提供);
 //  fsTreeFolder以statSync判種類且不走入目錄連結: 指向資料夾之連結列為資料夾項而其內容靜默漏掉, 懸空連結列為檔案項;
 //  兩者(及實際位於他處而不走入之資料夾)整批拒絕, 先於任何遠端指令與傳輸(dspec輸入參數之檢測機制〈〇之一〉1預設拒絕);
-//  資料夾項以fsIsFolder判定而不只看linkKind: lstat或實際位置取不到而判不出之子夾其linkKind為'none', 其內容同樣未列舉
+//  資料夾項以fsIsFolder判定而不只看linkKind: 列舉之後才讀不到之子夾同樣拒絕(列舉當下讀不到者見listLocal)
 function readLocalFiles(items, op) {
     if (items.some((v) => v.isFolder && !fsIsFolder(v.path))) {
         throw msgLink(op)
@@ -44,6 +44,17 @@ function readLocalFiles(items, op) {
         v.size = get(stat, 'size', 0)
         return v
     })
+}
+
+
+//listLocal, 以fsTreeFolder列舉fdLocal; 任一層讀不到者(wsemi自1.9.128起拋錯, 不回傳不完整之清單)整批拒絕, 帶系統錯誤碼; 原錯誤之訊息不外傳
+function listLocal(fdLocal, opt, op) {
+    try {
+        return fsTreeFolder(fdLocal, opt)
+    }
+    catch (err) {
+        throw genErr(get(err, 'code', 'UNKNOWN'), `${op}: can not read fdLocal`)
+    }
 }
 
 
@@ -107,7 +118,7 @@ async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
     let optLocal = levelLimit === null ? {} : { levelLimit }
 
     //fsLocal
-    let fsLocal = readLocalFiles(fsTreeFolder(fdLocal, { ...optLocal, useLinkKind: true }), op)
+    let fsLocal = readLocalFiles(listLocal(fdLocal, { ...optLocal, useLinkKind: true }, op), op)
     fsLocal = map(fsLocal, (v) => {
         v.rpath = cvrp(v.path)
         return v
