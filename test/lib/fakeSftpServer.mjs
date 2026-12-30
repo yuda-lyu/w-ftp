@@ -70,7 +70,7 @@ let versionWithPosixRename = (() => {
  * @param {Object} [opt.hostKey] 輸入主機金鑰物件(fakeSftpServer.genHostKey所產生)，未給時用行程內共用者
  * @param {Boolean} [opt.posixRename=true] 輸入是否宣告並支援posix-rename@openssh.com擴充布林值，預設true
  * @param {Function} [opt.hooks.OPENDIR] 輸入OPENDIR攔截函數，收到{ client, path, respond, chan }(chan見CLOSE)；不呼叫respond()模擬停滯
- * @param {Function} [opt.hooks.READDIR] 輸入READDIR攔截函數，收到{ client, respond, reply, path }(path為所列資料夾之客戶端路徑)；不呼叫respond()模擬停滯，reply(list)改以指定之項目陣列回應列表(項目為檔名字串或{ name, dir, size })
+ * @param {Function} [opt.hooks.READDIR] 輸入READDIR攔截函數，收到{ client, respond, reply, path }(path為所列資料夾之客戶端路徑)；不呼叫respond()模擬停滯，reply(list)改以指定之項目陣列回應列表(項目為檔名字串或{ name, dir, size, longname, attrs }, 後兩者未給時依dir與size產生)
  * @param {Function} [opt.hooks.RESOLVE] 輸入客戶端路徑解析函數，收到客戶端路徑字串，回傳字串即以該實體路徑取代原版解析(供模擬回報任意名稱之伺服器仍能供應其內容)，回傳非字串照原版
  * @param {Function} [opt.hooks.REALPATH] 輸入REALPATH攔截函數，收到{ client, path, respond }；不呼叫respond()模擬停滯
  * @param {Function} [opt.hooks.MKDIR] 輸入MKDIR攔截函數，收到{ client, path, respond }；不呼叫respond()模擬停滯
@@ -80,7 +80,7 @@ let versionWithPosixRename = (() => {
  * @param {Function} [opt.hooks.FSTAT] 輸入FSTAT攔截函數，收到{ client, path, respond, fail, chan }，呼叫respond()即依原版回應、respond(attrs)改以指定之屬性物件回應、fail(code)回傳狀態碼(預設4)
  * @param {Function} [opt.hooks.CLOSE] 輸入CLOSE攔截函數，收到{ client, path, respond, fail, chan }，呼叫respond()即依原版回應、fail(code)回傳狀態碼(預設4)，兩者皆關閉該檔；各攔截函數之chan為SFTP通道之操作：chan.close()只關閉通道而連線照舊、chan.eof()只送出通道之結束通知
  * @param {Function} [opt.hooks.WRITE] 輸入WRITE攔截函數，收到{ client, path, offset, len, respond, fail }，呼叫respond()寫入並回應OK、fail()回傳失敗；可不呼叫(模擬停滯)、或以client.end()斷線
- * @param {Function} [opt.hooks.STAT] 輸入STAT與LSTAT攔截函數，收到{ client, path, respond, fail }，呼叫respond()即依原版回應、fail()回傳失敗；可延後呼叫(模擬停滯於查詢遠端檔案資訊)
+ * @param {Function} [opt.hooks.STAT] 輸入STAT與LSTAT攔截函數，收到{ client, path, respond, fail }，呼叫respond()即依原版回應、fail(code)回傳狀態碼(預設4)；可延後呼叫(模擬停滯於查詢遠端檔案資訊)
  * @param {Function} [opt.hooks.statSize] 輸入STAT與LSTAT回報大小之改寫函數，收到(實際大小, 客戶端路徑)回傳回報大小(FSTAT不改寫)，供模擬遠端回報大小與實際傳輸大小不符
  * @param {Function} [opt.hooks.attrs] 輸入STAT、LSTAT與READDIR回報屬性之改寫函數，收到(屬性物件, 客戶端路徑或檔名, 請求名稱)回傳回報之屬性物件(請求名稱為'STAT'、'LSTAT'或'READDIR')，供模擬不回報時間屬性(無atime、mtime)之伺服器與連結檔
  * @param {Function} [opt.hooks.RENAME] 輸入RENAME與posix-rename攔截函數，收到{ client, from, to, posix, respond, deny }，呼叫respond()即依原版回應、deny()回傳權限不足
@@ -224,8 +224,8 @@ let fakeSftpServer = async(opt = {}) => {
                     sftp.status(id, STATUS_CODE.NO_SUCH_FILE)
                 }
             }
-            let fail = () => {
-                sftp.status(id, STATUS_CODE.FAILURE)
+            let fail = (code = STATUS_CODE.FAILURE) => {
+                sftp.status(id, code)
             }
             if (typeof hooks.STAT === 'function') {
                 hooks.STAT({ client, path: p, respond, fail })
@@ -443,12 +443,16 @@ let fakeSftpServer = async(opt = {}) => {
                     return sftp.status(id, STATUS_CODE.EOF)
                 }
                 hd.hasRead = true
-                //項目為字串(檔案, 大小1)或{ name, dir, size }
+                //項目為字串(檔案, 大小1)或{ name, dir, size, longname, attrs }
                 sftp.name(id, list.map((v) => {
                     let o = typeof v === 'string' ? { name: v } : v
                     let mark = o.dir ? 'd' : '-'
                     let size = typeof o.size === 'number' ? o.size : 1
-                    return { filename: o.name, longname: `${mark}rw-r--r-- 1 user user ${size} Jan 1 00:00 ${o.name}`, attrs: { mode: o.dir ? 16877 : 33188, size, uid: 0, gid: 0, atime: 0, mtime: 0 } }
+                    return {
+                        filename: o.name,
+                        longname: typeof o.longname === 'string' ? o.longname : `${mark}rw-r--r-- 1 user user ${size} Jan 1 00:00 ${o.name}`,
+                        attrs: o.attrs || { mode: o.dir ? 16877 : 33188, size, uid: 0, gid: 0, atime: 0, mtime: 0 },
+                    }
                 }))
             }
             if (typeof hooks.READDIR === 'function') {

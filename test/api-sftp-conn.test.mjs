@@ -266,7 +266,8 @@ describe('api-sftp-conn', function() {
                 return readdirReal(...args)
             })
             try {
-                assert.strict.deepEqual(await rejected(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'download'), 'ftpDownload: the connection to the server is closed (CLOSED)')
+                let e = await rejected(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'download')
+                assert.strict.deepEqual([e.message, e.code], ['ftpDownload: transfer failed (CLOSED), fpLocal is not changed', 'CLOSED'])
             }
             finally {
                 mock.restoreAll()

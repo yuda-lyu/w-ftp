@@ -6,12 +6,12 @@ import map from 'lodash-es/map.js'
 import size from 'lodash-es/size.js'
 import genPm from 'wsemi/src/genPm.mjs'
 import cint from 'wsemi/src/cint.mjs'
+import pmKeyMutex from 'wsemi/src/pmKeyMutex.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
 import haskey from 'wsemi/src/haskey.mjs'
 import pmSeries from 'wsemi/src/pmSeries.mjs'
 import getFileName from 'wsemi/src/getFileName.mjs'
@@ -21,6 +21,7 @@ import fsCreateFolder from 'wsemi/src/fsCreateFolder.mjs'
 import chkFsResult from 'wsemi/src/chkFsResult.mjs'
 import Jsftp from 'jsftp'
 import parseMlst from './parseMlst.mjs'
+import parseListing from './parseListing.mjs'
 import { listMs2time, modify2time } from './timeField.mjs'
 import sepTreeFolders from './sepTreeFolders.mjs'
 import ftpSyncToLocal from './ftpSyncToLocal.mjs'
@@ -29,6 +30,7 @@ import downloadViaTemp from './downloadViaTemp.mjs'
 import uploadViaTemp from './uploadViaTemp.mjs'
 import connKeeper from './connKeeper.mjs'
 import chkRemoteArg from './chkRemoteArg.mjs'
+import chkServerName from './chkServerName.mjs'
 import readConnOpt from './readConnOpt.mjs'
 import callUserCb from './callUserCb.mjs'
 import genOpErr from './genOpErr.mjs'
@@ -42,6 +44,15 @@ let msgSizeInvalid = 'invalid result from ftpSize: must be a non-negative intege
 let codesList = [226, 250, 425, 426, 451]
 
 
+//codesNoCmd, 伺服器不支援(不認得或未實作)該指令之回應碼
+let codesNoCmd = [500, 501, 502, 504]
+
+
+//msIdleMax, 等待前一操作之最終回應之時間上限毫秒(實際為min(timeLimit, msIdleMax)); msIdleLost, 下載未收完整時, 等待得知控制連線是否亦已中斷之時間上限毫秒
+let msIdleMax = 10000
+let msIdleLost = 200
+
+
 //isEmptyListing, 錯誤是否為jsftp之list於清單為空時自行造出者(固定文字、isMark為false之一般物件), 而非伺服器之回應(Error)
 function isEmptyListing(err) {
     return !(err instanceof Error) && get(err, 'code') === 451 && get(err, 'isMark') === false && String(get(err, 'text')).startsWith('Could not retrieve a file listing for ')
@@ -52,15 +63,46 @@ function isEmptyListing(err) {
 let reRefused = /denied|permi|privilege|authori|forbidden|not allowed|ascii|in use|being used|busy|locked|拒|权限|權限/i
 
 
-//isGone, 依MLST與SIZE之失敗回覆判定遠端路徑是否「確認不存在」(規則R-UL-03): SIZE須回550且非拒查語意; MLST須為不支援(500、501、502、504)或非拒查語意之550;
-//  回覆文字比對前先去掉回顯之路徑與檔名(其內容可能含上列用語)
-function isGone(errMlst, errSize, fp) {
+//isNone, 失敗回覆是否表示遠端路徑不存在(或不是所查之種類): 須為550且非拒查語意; 回覆文字比對前先去掉回顯之路徑與檔名(其內容可能含上列用語)
+//  已由本套件轉換之錯誤(genOpErr)其message為固定訊息, 伺服器之文字在errOrigin
+function isNone(err, fp) {
     let name = fp.slice(fp.lastIndexOf('/') + 1)
-    let isNone = (err) => {
-        let text = String(get(err, 'message', '')).replace(/\S*\/\S*/g, ' ').split(name).join(' ')
-        return get(err, 'code') === 550 && !reRefused.test(text)
+    let text = String(get(err, 'errOrigin.message', get(err, 'message', ''))).replace(/\S*\/\S*/g, ' ').split(name).join(' ')
+    return get(err, 'code') === 550 && !reRefused.test(text)
+}
+
+
+//isGone, 依MLST與SIZE之失敗回覆判定遠端路徑是否「確認不存在」(規則R-UL-03): SIZE須為isNone; MLST須為不支援或isNone
+function isGone(errMlst, errSize, fp) {
+    return isNone(errSize, fp) && (codesNoCmd.includes(get(errMlst, 'code')) || isNone(errMlst, fp))
+}
+
+
+//pwdOf, 自PWD之回覆(`257 "<路徑>" ...`, 路徑內之雙引號以兩個表示)取工作目錄之絕對路徑; 不合此格式、非'/'起首或不能原樣送回伺服器者回''
+function pwdOf(res) {
+    let m = /^257[ -]"((?:[^"]|"")*)"(?:\s|$)/.exec(String(get(res, 'text', '')))
+    let fd = m === null ? '' : m[1].replace(/""/g, '"')
+    return fd.startsWith('/') && fd === fd.trim() && !chkRemoteArg.hasCtl(fd) ? fd : ''
+}
+
+
+//listRaw, 取列表之原始文字(取法同jsftp之ls: 先STAT, 伺服器不支援者改用LIST並於該連線記住), cb(err, { text, isReply }), isReply為是否來自控制連線之回覆
+function listRaw(client, fd, cb) {
+    let list = () => {
+        client.useList = true
+        client.list(fd, (err, text) => cb(err, { text, isReply: false }))
     }
-    return isNone(errSize) && ([500, 501, 502, 504].includes(get(errMlst, 'code')) || isNone(errMlst))
+    if (client.useList) {
+        list()
+        return
+    }
+    client.raw('stat', fd, (err, res) => {
+        if (get(err, 'code') === 500 || get(err, 'code') === 502 || String(get(client, 'system')).indexOf('hummingbird') >= 0) {
+            list()
+            return
+        }
+        cb(err, { text: get(res, 'text', ''), isReply: true })
+    })
 }
 
 
@@ -79,8 +121,63 @@ function CoreFTP(opt = {}) {
     let toOpErr = genOpErr({ username, password })
 
 
-    //cwds, 使用者以cwd成功切換過之路徑(依序), 重新連線時重放, 使其後相對路徑指向同一資料夾
+    //cwds, 使用者以cwd成功切換過之路徑(依序), 重新連線時重放, 使其後相對路徑指向同一資料夾; 能取得絕對路徑者只留一筆
     let cwds = []
+
+
+    //turns, 本實例之操作依呼叫先後逐一執行(規則R-CN-08): FTP之一次操作由多個指令組成(PASV後RETR、RNFR後RNTO等), 於同一控制連線上交錯即錯置內容; nQuit為呼叫過quit之次數
+    let turns = pmKeyMutex()
+    let nQuit = 0
+
+
+    //inTurn, 排入fn(async函數), 前面呼叫之操作皆落定後才執行(其timeLimit因此不含排隊時間), 回傳fn之結果; 各操作之成敗互不影響; 排隊期間呼叫過quit者不執行
+    function inTurn(fn) {
+        let n = nQuit
+        return turns('ops', async () => {
+            if (n !== nQuit) {
+                return Promise.reject(connKeeper.msgNotInit)
+            }
+            return fn()
+        }, { startNow: true })
+    }
+
+
+    //waitIdle, 等待連線link上已送出之指令皆得到最終回應(傳輸類指令於數據連線關閉後才回226, 遲到之回應會被當成下一個指令之回應)或連線中斷, 至多ms毫秒, 回傳是否等到
+    function waitIdle(link, ms) {
+        let isIdle = () => link.dead || (!link.transferring && size(link.client.commandQueue) === 0)
+        return new Promise((resolve) => {
+            if (isIdle()) {
+                resolve(true)
+                return
+            }
+            let end = (b) => {
+                clearTimeout(t)
+                off()
+                link.client.removeListener('data', check)
+                resolve(b)
+            }
+            let check = () => {
+                setImmediate(() => { //jsftp於發出'data'之後才處理該回應
+                    if (isIdle()) {
+                        end(true)
+                    }
+                })
+            }
+            let t = setTimeout(() => end(false), ms)
+            let off = link.onDead(check)
+            link.client.on('data', check)
+        })
+    }
+
+
+    //acquire, 取得操作op所用之連線; 前一操作之指令尚未得到最終回應者先等其到達, 等不到者銷毀該連線而重新連線
+    async function acquire(op, trace) {
+        let link = await keeper.acquire(op, trace)
+        if (!await waitIdle(link, Math.min(timeLimit, msIdleMax))) {
+            link.destroy('TIMEOUT')
+        }
+        return link.dead ? keeper.acquire(op, trace) : link
+    }
 
 
     //newJsftp, 以本實例之設定建立連線
@@ -157,7 +254,8 @@ function CoreFTP(opt = {}) {
     //guardList, jsftp之list於數據連線關閉即回呼, 早於LIST之最終回應; 清單為空時自行造出code為451之錯誤, 與伺服器回應之451(處理中止)同碼(規則R-LS-01):
     //  ①數據連線關閉後等到最終回應才回呼, 最終回應為錯誤碼(400以上)者以該回應拒絕(不論已收到多少列);
     //  ②jsftp自行造出者為空資料夾, 最終回應非錯誤碼時以空清單回呼;
-    //  ③jsftp於數據連線關閉前即回報之其他錯誤照其原行為
+    //  ③未回傳輸開始之標記(125、150)即以226、250結束者(如空資料夾), jsftp視為非預期之回應而報錯, 改為照樣等數據連線關閉;
+    //  ④jsftp於數據連線關閉前即回報之其他錯誤照其原行為
     function guardList(client) {
         let { list, getPasvSocket, execute } = client
         let calling = null //正同步執行jsftp之list者, 供辨識LIST指令屬於哪一次呼叫(併發列舉同一路徑時指令文字相同)
@@ -182,6 +280,14 @@ function CoreFTP(opt = {}) {
         }
         client.execute = function(action, callback) {
             if (calling !== null && String(action).startsWith('list ')) {
+                let onRes = callback
+                callback = (err, res) => {
+                    if (!err && (res.code === 226 || res.code === 250)) {
+                        return
+                    }
+                    onRes(err, res)
+                }
+                callback.expectsMark = onRes.expectsMark
                 calling.callback = callback
             }
             return execute.call(this, action, callback)
@@ -252,11 +358,25 @@ function CoreFTP(opt = {}) {
         guardExecute(link)
         guardList(client)
 
+        //noMlst, 伺服器不支援MLST者記其錯誤({ err }), 同一連線不再送; transferring, 傳輸類指令已收到開始標記而最終回應未到(jsftp於標記即將指令移出佇列);
+        //  closing, 伺服器已以421告知將關閉控制連線(關閉之通知可能稍後才到)
+        link.noMlst = null
+        link.transferring = false
+        link.closing = false
+        client.on('data', (res) => {
+            link.transferring = res.isMark && (res.code === 125 || res.code === 150)
+            link.closing = link.closing || res.code === 421
+            if (!res.isMark && size(client.commandQueue) === 0) {
+                client.ignoreCmdCode = null //傳輸之最終回應抵達時佇列已空, jsftp不清除其「略過下一個226」之登記
+            }
+        })
+
         //'error', 常駐監聽: 控制連線之錯誤(連不上、被重置等)無監聽者時EventEmitter拋出使行程中止
         client.on('error', (err) => {
             link.markDead(connKeeper.codeOfConn(err))
         })
         let sock = client.socket
+        sock.setEncoding('utf8') //多位元組字元可能被切在兩個分段, 須跨段解碼(jsftp之回應解析逐段轉字串); 非UTF-8之位元組照舊成為替代字元
         sock.on('end', () => {
             link.markDead('CLOSED')
         })
@@ -365,23 +485,159 @@ function CoreFTP(opt = {}) {
     }
 
 
+    //askerOn, 於連線link查詢遠端路徑所用之指令: ask(name, fp)送單一指令, list(fd)取列表原始文字, drop()放棄該連線; 計時與失敗值同rawOn
+    function askerOn(link, { op, limit, stage, trace = null }) {
+        let o = { op, limit, stage, trace }
+        return {
+            link,
+            ask: (name, fp) => rawOn(link, name, fp, o),
+            list: (fd) => {
+                let send = (client, cb) => {
+                    listRaw(client, fd, cb)
+                }
+                //onClosed, 列舉(LIST退路)自開數據連線, 控制連線中斷時一併釋放(否則殘留至jsftp之閒置逾時, 行程無法退出)
+                return reqOn(link, send, { ...o, msgTimeout: `${op} timeout[${limit}]`, onClosed: (l) => l.release() })
+            },
+            drop: () => link.destroy(),
+        }
+    }
+
+
+    //askMlst, 送MLST(同一連線已知不支援者不再送), 回傳{ res }、{ err }(伺服器回應之錯誤)或{ no: true }(不支援); 連線層級之錯誤照拋
+    async function askMlst({ link, ask }, fp) {
+        if (link.noMlst !== null) {
+            return { no: true }
+        }
+        try {
+            return { res: await ask('mlst', fp) }
+        }
+        catch (err) {
+            if (!isReply(err)) {
+                throw err
+            }
+            if (!codesNoCmd.includes(err.code)) {
+                return { err }
+            }
+            link.noMlst = { err: textOfErr(err) }
+            return { no: true }
+        }
+    }
+
+
+    //isFolderByCwd, 以CWD判定遠端路徑是否為資料夾, 判定後切回原工作目錄(先以PWD取得), 切不回者放棄該連線(下一個操作重新連線並重放cwd);
+    //  無法判定(取不到原工作目錄, 或CWD之失敗不表示不存在)回null
+    async function isFolderByCwd({ ask, drop }, fp) {
+        let toNull = (err) => isReply(err) ? null : Promise.reject(err)
+        let fd = pwdOf(await ask('pwd').catch(toNull))
+        if (fd === '') {
+            return null
+        }
+        try {
+            await ask('cwd', fp)
+        }
+        catch (err) {
+            return isNone(err, fp) ? false : toNull(err)
+        }
+        if (await ask('cwd', fd).catch(toNull) === null) {
+            drop()
+        }
+        return true
+    }
+
+
+    //kindByList, 列出上層資料夾以判定遠端路徑之種類: 'folder'、'file'、'none'(清單內無此名稱)或'unknown'(列不出、解析不出或為連結)
+    async function kindByList({ list }, fp) {
+        let p = fp.replace(/\/+$/, '')
+        let i = p.lastIndexOf('/')
+        let name = p.slice(i + 1)
+        if (['', '.', '..'].includes(name)) {
+            return 'folder'
+        }
+        let r = null
+        try {
+            r = await list(i < 0 ? '.' : (i === 0 ? '/' : p.slice(0, i)))
+        }
+        catch (err) {
+            if (!isReply(err)) {
+                throw err
+            }
+            return 'unknown'
+        }
+        let items = []
+        try {
+            items = parseListing(r.text, r.isReply)
+        }
+        catch (err) {
+            return 'unknown'
+        }
+        let item = items.find((v) => v.name === name.normalize('NFC'))
+        if (item === undefined) {
+            return 'none'
+        }
+        return ftpIsFolderCore(item) ? 'folder' : (ftpIsFileCore(item) ? 'file' : 'unknown')
+    }
+
+
+    //hasFolder, 遠端路徑是否為資料夾: 看MLST之type; 不支援MLST者以CWD, 仍不能判定者列出上層資料夾
+    async function hasFolder(asker, fd) {
+        let r = await askMlst(asker, fd)
+        if (!r.no) {
+            return parseMlst(get(r, 'res.text', '')).type === 'dir'
+        }
+        let b = await isFolderByCwd(asker, fd)
+        return b === null ? await kindByList(asker, fd) === 'folder' : b
+    }
+
+
+    //isNotFolder, 是否「確認不是資料夾」: MLST之type為file, 或MLST(支援者)與CWD皆表示不存在; 不支援查詢、被拒查等無法確認者為false
+    async function isNotFolder(asker, fd) {
+        let r = await askMlst(asker, fd)
+        if (r.res) {
+            return parseMlst(get(r, 'res.text', '')).type === 'file'
+        }
+        return (r.no || isNone(r.err, fd)) && await isFolderByCwd(asker, fd) === false
+    }
+
+
+    //makeFolder, 建立單層遠端資料夾, 已存在者略過; 建立被拒後再查一次, 已是資料夾(如他方同時建立)即視為成功
+    async function makeFolder(asker, fd) {
+        if (await hasFolder(asker, fd)) {
+            return
+        }
+        try {
+            await asker.ask('mkd', fd)
+        }
+        catch (err) {
+            if (!isReply(err) || !await hasFolder(asker, fd)) {
+                throw err
+            }
+        }
+    }
+
+
     async function ftpLs(fdRemote = '.', optCall = {}) {
 
         //check
         fdRemote = chkRemoteArg.ftpPathOpt(fdRemote, 'ftpLs', 'fdRemote')
 
-        //acquire
         let trace = downloadViaTemp.traceOf(optCall)
-        let link = await keeper.acquire('ftpLs', trace)
+        return inTurn(() => lsNow(fdRemote, trace))
+    }
 
-        //ls
-        let send = (client, cb) => {
-            client.ls(fdRemote, cb)
+
+    //lsNow, 列舉(已輪到之操作內使用); mustExist為清單為空時是否再查其為資料夾
+    async function lsNow(fdRemote, trace, mustExist = true) {
+        let link = await acquire('ftpLs', trace)
+        let asker = askerOn(link, { op: 'ftpLs', limit: timeLimit, stage: 'ls', trace })
+
+        //伺服器回應之451(處理中止)與其他錯誤碼同為拒絕, 不當成空資料夾(guardList); 有解析不出之列者整份拒絕(parseListing)
+        let r = await asker.list(fdRemote)
+        let res = parseListing(r.text, r.isReply)
+
+        //清單為空: 部分伺服器對不存在之資料夾亦回成功而無任何列, 確認不是資料夾者拒絕
+        if (mustExist && size(res) === 0 && await isNotFolder(asker, fdRemote)) {
+            return Promise.reject(`ftpLs: fdRemote is not a folder`)
         }
-        //onClosed, 列舉(LIST退路)自開數據連線, 控制連線中斷時一併釋放(否則殘留至jsftp之閒置逾時, 行程無法退出)
-        let onClosed = (l) => l.release()
-        //空資料夾為空清單; 伺服器回應之451(處理中止)與其他錯誤碼同為拒絕, 不當成空資料夾(guardList)
-        let res = await reqOn(link, send, { op: 'ftpLs', limit: timeLimit, msgTimeout: `ftpLs timeout[${timeLimit}]`, stage: 'ls', trace, onClosed })
 
         res = map(res, (v) => {
             v.mtime = listMs2time(v.time)
@@ -394,7 +650,23 @@ function CoreFTP(opt = {}) {
     }
 
 
+    //syncLs, 供同步列舉遠端資料夾: 同一資料夾有兩項同名者整批拒絕(同步無從分辨);
+    //  上傳方向之空清單不查是否為資料夾(尚不存在之目標資料夾於上傳時建立)
+    function syncLs(op) {
+        return async (fdRemote, optLs) => {
+            chkRemoteArg.ftpPath(fdRemote, 'ftpLs', 'fdRemote')
+            let items = await lsNow(fdRemote, downloadViaTemp.traceOf(optLs), op === 'ftpSyncToLocal')
+            if (chkServerName.hasSameName(items)) {
+                throw chkServerName.msgSame(op)
+            }
+            return items
+        }
+    }
+
+
+    //ftpQuit, 不排隊: 立即結束連線, 執行中之操作因連線中斷而reject, 排隊中者不執行而以未連線reject
     async function ftpQuit(optCall = {}) {
+        nQuit++
 
         //pm
         let pm = genPm()
@@ -480,17 +752,11 @@ function CoreFTP(opt = {}) {
         //若有多層資料夾才mkdir
         if (size(sstf) >= 1) {
             let trace = downloadViaTemp.traceOf(optCall)
-            let link = await keeper.acquire('ftpMkdir', trace)
-            await pmSeries(sstf, async (fd) => {
-                // console.log('call ftpIsFolder', fd)
-                let file = await statOn(link, fd, { op: 'ftpMkdir', limit: timeLimit, stage: 'mkdir', trace })
-                if (!ftpIsFolderCore(file)) {
-                    // console.log('call ftpMkdirCore', fd)
-                    await rawOn(link, 'mkd', fd, { op: 'ftpMkdir', stage: 'mkdir', trace })
-                    // console.log('ftpMkdir', fd)
-                }
+            await inTurn(async () => {
+                let link = await acquire('ftpMkdir', trace)
+                let asker = askerOn(link, { op: 'ftpMkdir', limit: timeLimit, stage: 'mkdir', trace })
+                await pmSeries(sstf, (fd) => makeFolder(asker, fd))
             })
-
         }
 
         return 'ok'
@@ -500,15 +766,26 @@ function CoreFTP(opt = {}) {
     async function ftpCwd(fpRemote, optCall = {}) {
         fpRemote = chkRemoteArg.ftpPathReq(fpRemote, 'ftpCwd', 'fpRemote')
         let trace = downloadViaTemp.traceOf(optCall)
-        let link = await keeper.acquire('ftpCwd', trace)
+        return inTurn(() => cwdNow(fpRemote, trace))
+    }
+
+
+    //cwdNow, 切換工作目錄(已輪到之操作內使用)
+    async function cwdNow(fpRemote, trace) {
+        let link = await acquire('ftpCwd', trace)
         let r = await rawOn(link, 'cwd', fpRemote, { op: 'ftpCwd', stage: 'cwd', trace })
+        //fd, 切換後之絕對路徑: 相對路徑者以PWD取得, 取不到(伺服器不支援、連線中斷等)為''
+        let fd = fpRemote
+        if (!fpRemote.startsWith('/')) {
+            fd = await rawOn(link, 'pwd', undefined, { op: 'ftpCwd', stage: 'cwd', trace }).then(pwdOf, () => '')
+        }
         //check, 回覆前已另行conn或quit: 本次切換不屬於目前連線, 不記錄亦不回成功
         if (keeper.current() !== link) {
             return Promise.reject(connKeeper.msgClosed('ftpCwd', 'REPLACED'))
         }
-        //記錄成功切換之路徑, 供重新連線重放; 絕對路徑不依賴先前者, 只需記它
-        if (String(fpRemote).startsWith('/')) {
-            cwds = [fpRemote]
+        //記錄成功切換之路徑, 供重新連線重放; 絕對路徑不依賴先前者, 只需記它; 取不到絕對路徑者保留歷次之相對路徑
+        if (fd !== '') {
+            cwds = [fd]
         }
         else {
             cwds.push(fpRemote)
@@ -519,32 +796,32 @@ function CoreFTP(opt = {}) {
 
     async function ftpPwd(optCall = {}) {
         let trace = downloadViaTemp.traceOf(optCall)
-        let link = await keeper.acquire('ftpPwd', trace)
-        return rawOn(link, 'pwd', undefined, { op: 'ftpPwd', stage: 'pwd', trace })
+        return inTurn(async () => {
+            let link = await acquire('ftpPwd', trace)
+            return rawOn(link, 'pwd', undefined, { op: 'ftpPwd', stage: 'pwd', trace })
+        })
     }
 
 
-    //statOn, 於連線link查詢遠端檔案資訊(MLST與SIZE): 伺服器回應之錯誤記入結果之err, 連線中斷與逾時reject; limit為null時不計時(由呼叫端計時)
+    //textOfErr, 伺服器回應之錯誤之原文(憑證已遮罩), stat之結果照舊帶出(文件載明之欄位)
+    function textOfErr(err) {
+        return get(err, 'errOrigin', err).toString()
+    }
+
+
+    //statOn, 於連線link查詢遠端檔案資訊(MLST與SIZE; 不支援MLST者另以SIZE、CWD或上層資料夾之列表判定種類):
+    //  伺服器回應之錯誤記入結果之err, 連線中斷與逾時reject; limit為null時不計時(由呼叫端計時)
     async function statOn(link, fpRemote, { op, limit, stage = 'stat', trace = null }) {
 
-        //cmd, 伺服器回應之錯誤轉為{ err }
-        let cmd = (name) => {
-            return rawOn(link, name, fpRemote, { op, limit, stage, trace })
-                .catch((err) => {
-                    if (typeof err === 'string') { //本套件之固定訊息(連線中斷、逾時、數據連線錯誤)
-                        return Promise.reject(err)
-                    }
-                    return {
-                        err: get(err, 'errOrigin', err).toString(), //stat之結果照舊帶伺服器原文(文件載明之欄位), 憑證已遮罩
-                    }
-                })
-        }
+        //asker
+        let asker = askerOn(link, { op, limit, stage, trace })
 
         //r
         let r = {}
 
         //mlst
-        let rmlst = await cmd('mlst')
+        let am = await askMlst(asker, fpRemote)
+        let rmlst = am.no ? link.noMlst : (am.err ? { err: textOfErr(am.err) } : am.res)
         // console.log('rmlst', rmlst)
         // raw mlst data => {
         //   code: 250,
@@ -584,7 +861,15 @@ function CoreFTP(opt = {}) {
         }
 
         //size
-        let rsize = await cmd('size')
+        let errSize = null
+        let rsize = await asker.ask('size', fpRemote)
+            .catch((err) => {
+                if (!isReply(err)) { //本套件之固定訊息(連線中斷、逾時、數據連線錯誤)
+                    return Promise.reject(err)
+                }
+                errSize = err
+                return { err: textOfErr(err) }
+            })
         // console.log('rsize', rsize)
         // raw size => { code: 213, text: '213 1384928', isMark: false, isError: false }
         // => 1384928
@@ -616,6 +901,20 @@ function CoreFTP(opt = {}) {
             }
         }
 
+        //不支援MLST者之種類: 有SIZE者為檔案, 否則以CWD判定是否為資料夾; CWD無法判定, 或SIZE之失敗不表示不存在(如不支援)者, 看上層資料夾之列表
+        if (am.no) {
+            let kind = 'file'
+            if (errSize !== null) {
+                let b = await isFolderByCwd(asker, fpRemote)
+                kind = b ? 'folder' : 'none'
+                if (b === null || (!b && !isNone(errSize, fpRemote))) {
+                    kind = await kindByList(asker, fpRemote)
+                }
+            }
+            r.isFolder = kind === 'folder'
+            r.isFile = kind === 'file'
+        }
+
         // console.log('ftpStateTar', r)
         return r
     }
@@ -624,8 +923,10 @@ function CoreFTP(opt = {}) {
     async function ftpStateTar(fpRemote, optCall = {}) {
         fpRemote = chkRemoteArg.ftpPathReq(fpRemote, 'ftpStat', 'fpRemote')
         let trace = downloadViaTemp.traceOf(optCall)
-        let link = await keeper.acquire('ftpStat', trace)
-        return statOn(link, fpRemote, { op: 'ftpStat', limit: timeLimit, trace })
+        return inTurn(async () => {
+            let link = await acquire('ftpStat', trace)
+            return statOn(link, fpRemote, { op: 'ftpStat', limit: timeLimit, trace })
+        })
     }
 
 
@@ -730,8 +1031,8 @@ function CoreFTP(opt = {}) {
         //check, 先於建立本機資料夾與任何連線操作
         chkRemoteArg.ftpPath(fpRemote, 'ftpDownload', 'fpRemote')
 
-        //fpLocal, 須為不含NUL之非空字串(wsemi chkPath, 與fs系函數之路徑檢查同一判定), 先於建立本機資料夾與任何連線操作
-        let msg = chkPath(fpLocal, 'fpLocal')
+        //fpLocal, 須為不含NUL之非空字串, 且其檔名可存於本機, 先於建立本機資料夾與任何連線操作
+        let msg = downloadViaTemp.chkFpLocal(fpLocal)
         if (msg !== '') {
             pm.reject(`ftpDownload: ${msg}`)
             return pm
@@ -744,8 +1045,27 @@ function CoreFTP(opt = {}) {
             return pm
         }
 
+        //本機絕對路徑與單次設定於呼叫時固定, 排隊期間行程之工作目錄或呼叫端之opt改變皆不影響本次
+        let fpAbs = path.resolve(fpLocal)
+        let optNow = downloadViaTemp.optOfCall(optCall, tmp.fd)
+        return inTurn(() => downloadNow(fpRemote, fpLocal, cbProcess, optNow, fpAbs))
+    }
+
+
+    //downloadNow, 下載(已輪到之操作內使用), 參數由呼叫端檢查; fpAbs為fpLocal(使用者傳入值, 供進度回調)之絕對路徑
+    async function downloadNow(fpRemote, fpLocal, cbProcess, optCall, fpAbs = path.resolve(fpLocal)) {
+
+        //pm
+        let pm = genPm()
+
+        //check
+        if (keeper.current() === null) {
+            pm.reject(connKeeper.msgNotInit)
+            return pm
+        }
+
         //fdLocal
-        let fdLocal = path.dirname(fpLocal)
+        let fdLocal = path.dirname(fpAbs)
         // console.log('fdLocal', fdLocal)
 
         //舊fpLocal不先刪除, 下載完成並核對後才由暫存檔取代
@@ -756,21 +1076,9 @@ function CoreFTP(opt = {}) {
         }
 
         //link, 本次下載固定使用此連線
-        let link = null
-        let errConn = null
-        await keeper.acquire('ftpDownload', downloadViaTemp.traceOf(optCall))
-            .then((v) => {
-                link = v
-            }, (err) => {
-                errConn = err
-            })
-        if (errConn !== null) {
-            pm.reject(errConn)
-            return pm
-        }
+        let link = await acquire('ftpDownload', downloadViaTemp.traceOf(optCall))
 
         //statOn, 查詢遠端檔案資訊階段以timeLimit計時, 到時銷毀本次所用之連線
-        let errStat = null
         let file = await downloadViaTemp.withTimeLimit({
             run: () => statOn(link, fpRemote, { op: 'ftpDownload', limit: null }),
             timeLimit,
@@ -778,16 +1086,7 @@ function CoreFTP(opt = {}) {
             optCall,
             onTimeout: () => link.destroy('TIMEOUT'),
         })
-            .catch((err) => {
-                errStat = err
-            })
         // console.log('file', file)
-
-        //check
-        if (errStat !== null) {
-            pm.reject(errStat)
-            return pm
-        }
 
         //ftpIsFileCore
         let b = ftpIsFileCore(file)
@@ -809,11 +1108,11 @@ function CoreFTP(opt = {}) {
         let fileSize = get(file, 'size', '')
 
         //check, 取不到遠端大小(如SIZE指令失敗, statOn此時回size為0)即無從核對是否下載完整, 預設拒絕
-        if (!isnum(fileSize) || haskey(get(file, 'rsize'), 'err')) {
+        if (!iseint(fileSize, { min: 0 }) || haskey(get(file, 'rsize'), 'err')) {
             pm.reject(`ftpDownload: can not get the size of file fpRemote`)
             return pm
         }
-        fileSize = cint(fileSize)
+        fileSize = Math.abs(Number(fileSize)) //'-0'為有效整數(iseint), 取絕對值使其為0
         // console.log('fileSize', fileSize)
 
         //check, 查詢期間已quit
@@ -825,13 +1124,16 @@ function CoreFTP(opt = {}) {
         //downloadViaTemp, 先寫入暫存區, 傳輸成功且大小相符才移至fpLocal, 舊fpLocal於此之前不動; 逾時(timeLimit)自傳輸開始起計
         //  數據socket關閉不代表傳完(連線中途正常關閉或被重置時jsftp皆不回報錯誤), 故完成與否以大小核對判定
         return downloadViaTemp({
-            fpLocal,
+            fpLocal: fpAbs,
             fileSize,
             timeLimit,
             fdTempInst: fdDownloadTemp,
             optCall,
             transfer: (fpTemp, ctl) => {
                 return new Promise((resolve, reject) => {
+
+                    //lost, 控制連線於傳輸中中斷之錯誤, 與上傳同形
+                    let lost = () => Object.assign(new Error('connection closed during transfer'), { code: link.code || 'CLOSED' })
 
                     //socket, 數據socket
                     let socket = null
@@ -848,7 +1150,7 @@ function CoreFTP(opt = {}) {
                     let off = link.onDead(() => {
                         setImmediate(() => {
                             if (socket === null) {
-                                reject(connKeeper.msgClosed('ftpDownload', link.code))
+                                reject(lost())
                                 link.release() //釋放尚未交付之數據socket
                             }
                         })
@@ -859,7 +1161,7 @@ function CoreFTP(opt = {}) {
 
                         //check, 取得數據socket失敗(如425)時尚未寫入任何內容
                         if (err) {
-                            reject(link.dead && !isReply(err) ? connKeeper.msgClosed('ftpDownload', link.code) : err)
+                            reject(link.dead && !isReply(err) ? lost() : err)
                             return
                         }
 
@@ -893,9 +1195,12 @@ function CoreFTP(opt = {}) {
                                 })
                             }
 
-                            //write
-                            if (!writer.destroyed) {
-                                writer.write(d)
+                            //write, 本機寫入跟不上時暫停接收, 寫出後再繼續(暫停期間斷線或逾時者, 由socket之關閉結束)
+                            if (!writer.destroyed && !writer.write(d)) {
+                                socket.pause()
+                                writer.once('drain', () => {
+                                    socket.resume()
+                                })
                             }
 
                         })
@@ -921,10 +1226,25 @@ function CoreFTP(opt = {}) {
                         writer.on('close', () => {
                             if (errWriter !== null) {
                                 reject(errWriter)
+                                return
                             }
-                            else {
+                            if (writer.bytesWritten >= fileSize) {
                                 resolve()
+                                return
                             }
+                            //未收完整: 控制連線亦已中斷(或伺服器已告知將關閉)者為傳輸中斷線, 否則由大小核對拒絕; 兩連線之關閉先後不定, 故稍候
+                            waitIdle(link, msIdleLost)
+                                .then(() => {
+                                    if (link.closing) {
+                                        link.markDead('CLOSED') //其後之操作須重新連線
+                                    }
+                                    if (link.dead) {
+                                        reject(lost())
+                                    }
+                                    else {
+                                        resolve()
+                                    }
+                                })
                         })
 
                         //resume
@@ -1119,7 +1439,7 @@ function CoreFTP(opt = {}) {
 
 
     //genUploadAdapter, 上傳流程(uploadViaTemp)之FTP操作, 固定使用本次上傳開始時之連線; 逾時時銷毀該連線(含數據socket)並重新連線
-    function genUploadAdapter(linkStart, fpLocal, fpRemote, fileSize, cbProcess, emit) {
+    function genUploadAdapter(linkStart, fpLocal, fpAbs, fpRemote, fileSize, cbProcess, emit) {
         let link = linkStart
         let dead = false
         let stopPut = null
@@ -1153,16 +1473,29 @@ function CoreFTP(opt = {}) {
             return cmdOn(l.client, name, ...args).catch(lost(l))
         }
 
+        //askerNow, 查詢遠端路徑所用之指令(同askerOn, 由上傳流程之各階段計時), 固定使用呼叫當下之連線
+        let askerNow = () => {
+            let l = link
+            return {
+                link: l,
+                ask: (name, ...args) => cmdOn(l.client, name, ...args).catch(lost(l)),
+                list: (fd) => sendOn(l.client, (cb) => {
+                    listRaw(l.client, fd, cb)
+                }).catch(lost(l)),
+                drop: () => dropConn(l),
+            }
+        }
+
         //isFile, 以MLST之type判斷(避免把資料夾當檔案搬走); MLST不支援者以SIZE判斷
         let isFile = async (fp) => {
             try {
-                let r = await cmd('mlst', fp)
-                return parseMlst(get(r, 'text', '')).type === 'file'
+                let r = await askMlst(askerNow(), fp)
+                if (!r.no) {
+                    return parseMlst(get(r, 'res.text', '')).type === 'file'
+                }
             }
             catch (err) {
-                if (get(err, 'code') !== 500 && get(err, 'code') !== 502) {
-                    return false
-                }
+                return false
             }
             try {
                 await cmd('size', fp)
@@ -1175,17 +1508,11 @@ function CoreFTP(opt = {}) {
 
         //look, 查遠端路徑之種類: 'file'、'other'(非檔案)、'absent'(確認不存在, 判準見isGone)或'unknown'; 連線層級之錯誤照拋
         let look = async (fp) => {
-            let errMlst = null
-            try {
-                let r = await cmd('mlst', fp)
-                return parseMlst(get(r, 'text', '')).type === 'file' ? 'file' : 'other'
+            let r = await askMlst(askerNow(), fp)
+            if (r.res) {
+                return parseMlst(get(r, 'res.text', '')).type === 'file' ? 'file' : 'other'
             }
-            catch (err) {
-                if (!isReply(err)) {
-                    throw err
-                }
-                errMlst = err
-            }
+            let errMlst = r.no ? { code: codesNoCmd[0] } : r.err
             try {
                 await cmd('size', fp)
                 return 'file'
@@ -1207,24 +1534,8 @@ function CoreFTP(opt = {}) {
             prepare: async (active) => {
                 //若有多層資料夾才逐層mkdir
                 let sstf = sepTreeFolders(fpRemote)
-                await pmSeries(sstf, async (fd) => {
-                    if (!active()) {
-                        return
-                    }
-                    let b = false
-                    try {
-                        let r = await cmd('mlst', fd)
-                        b = parseMlst(get(r, 'text', '')).type === 'dir'
-                    }
-                    catch (err) {
-                        if (!isReply(err)) {
-                            throw err
-                        }
-                    }
-                    if (!b && active()) {
-                        await cmd('mkd', fd)
-                    }
-                })
+                let asker = askerNow() //逾時後該連線已銷毀, 其後之指令不會送出
+                await pmSeries(sstf, (fd) => makeFolder(asker, fd))
                     .catch(rejectAs('ftpUpload: can not create the folder of fpRemote'))
                 if (!active()) {
                     return
@@ -1237,7 +1548,7 @@ function CoreFTP(opt = {}) {
                 let l = link
                 await putStream({
                     conn: l.client,
-                    fpLocal,
+                    fpLocal: fpAbs,
                     fpTemp,
                     active,
                     onSent: (sent) => {
@@ -1327,6 +1638,28 @@ function CoreFTP(opt = {}) {
     }
 
 
+    //sizeOfUpload, 取上傳來源之大小, 不是檔案或讀不到者以固定訊息拋錯
+    function sizeOfUpload(fp) {
+        let msg = ''
+        if (!fsIsFile(fp, { followLink: true })) { //指向檔案之連結照跟隨取其內容(與同步之上傳一致, 規則R-LK-01)
+            msg = `ftpUpload: fpLocal is not a file`
+            throw msg
+        }
+        let v = null
+        try {
+            v = fs.statSync(fp).size
+        }
+        catch (err) { //種類檢查後來源可能已消失, 原生錯誤之訊息帶本機路徑, 不外傳
+            throw toOpErr(err, 'ftpUpload: can not read fpLocal', ', fpRemote is not changed')
+        }
+        if (!iseint(v, { min: 0 })) {
+            msg = `ftpUpload: can not get the size of file fpLocal`
+            throw msg
+        }
+        return Number(v)
+    }
+
+
     async function ftpUpload(fpLocal, fpRemote, cbProcess, optCall = {}) {
 
         //check
@@ -1348,29 +1681,8 @@ function CoreFTP(opt = {}) {
             return Promise.reject(`ftpUpload: ${msgLocal}`)
         }
 
-        //check
-        if (!fsIsFile(fpLocal, { followLink: true })) { //指向檔案之連結照跟隨取其內容(與同步之上傳一致, 規則R-LK-01)
-            return Promise.reject(`ftpUpload: fpLocal is not a file`)
-        }
-
-        //statSync, 種類檢查後來源可能已消失, 原生錯誤之訊息帶本機路徑, 不外傳
-        let stat = null
-        try {
-            stat = fs.statSync(fpLocal)
-        }
-        catch (err) {
-            return Promise.reject(toOpErr(err, 'ftpUpload: can not read fpLocal', ', fpRemote is not changed'))
-        }
-
-        //fileSize
-        let fileSize = get(stat, 'size', 0)
-
-        //check
-        if (!isnum(fileSize)) {
-            return Promise.reject(`ftpUpload: can not get the size of file fpLocal`)
-        }
-        fileSize = cint(fileSize)
-        // console.log('fileSize', fileSize)
+        //check, 不是檔案者於排隊前即拒絕
+        sizeOfUpload(fpLocal)
 
         //fpRemote非檔案路徑者不取得連線
         let msgTarget = uploadViaTemp.chkTarget(fpRemote)
@@ -1378,20 +1690,43 @@ function CoreFTP(opt = {}) {
             return Promise.reject(msgTarget)
         }
 
+        //本機絕對路徑與單次設定於呼叫時固定(同download)
+        let fpAbs = path.resolve(fpLocal)
+        let optNow = downloadViaTemp.optOfCall(optCall)
+        return inTurn(() => uploadNow(fpLocal, fpRemote, cbProcess, optNow, fpAbs))
+    }
+
+
+    //uploadNow, 上傳(已輪到之操作內使用), 參數由呼叫端檢查; 本機檔於輪到時才取大小與內容; fpAbs為fpLocal(使用者傳入值, 供進度回調)之絕對路徑
+    async function uploadNow(fpLocal, fpRemote, cbProcess, optCall, fpAbs = path.resolve(fpLocal)) {
+
+        //check
+        if (keeper.current() === null) {
+            return Promise.reject(connKeeper.msgNotInit)
+        }
+
+        //fileSize
+        let fileSize = sizeOfUpload(fpAbs)
+        // console.log('fileSize', fileSize)
+
         //link, 控制連線已中斷者於此重新連線並重放cwd
-        let link = await keeper.acquire('ftpUpload', downloadViaTemp.traceOf(optCall))
+        let link = await acquire('ftpUpload', downloadViaTemp.traceOf(optCall))
 
         //uploadViaTemp, 先寫入遠端暫存名, 傳輸成功且大小相符才改名為fpRemote, 失敗時刪除暫存、舊fpRemote不動; 各階段以timeLimit計時; 不改變工作目錄
         return uploadViaTemp({
-            fpLocal,
+            fpLocal: fpAbs,
             fpRemote,
             fileSize,
             timeLimit,
             optCall,
             toOpErr,
-            genAdapter: (emit) => genUploadAdapter(link, fpLocal, fpRemote, fileSize, cbProcess, emit),
+            genAdapter: (emit) => genUploadAdapter(link, fpLocal, fpAbs, fpRemote, fileSize, cbProcess, emit),
         })
     }
+
+
+    //absOf, 本機路徑於呼叫時轉為絕對路徑(同download), 非字串與空字串原樣交由使用處以既有訊息拒絕
+    let absOf = (p) => isestr(p) ? path.resolve(p) : p
 
 
     return {
@@ -1403,14 +1738,22 @@ function CoreFTP(opt = {}) {
         download: ftpDownload,
         upload: ftpUpload,
         syncToLocal: async (fdRemote, fdLocal, cbProcess, opt = {}) => {
-            fdRemote = chkRemoteArg.ftpPathReq(fdRemote, 'ftpSyncToLocal', 'fdRemote') //必填, 先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
-            return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...downloadViaTemp.syncOptOf(opt, 'ftpSyncToLocal'), ftpLs, ftpDownload }) //opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01), 不展開opt; fdDownloadTemp為寫入目標, 給了而無效即拒, 先於建立本機資料夾(規則R-OPT-03)
+            fdRemote = chkRemoteArg.ftpPathReq(fdRemote, 'ftpSyncToLocal', 'fdRemote') //必填, 先於建立本機資料夾
+            let o = downloadViaTemp.syncOptOf(opt, 'ftpSyncToLocal') //opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01), 不展開opt; fdDownloadTemp為寫入目標, 給了而無效即拒, 先於建立本機資料夾(規則R-OPT-03)
+            let fd = absOf(fdLocal)
+            let fdDownloadTemp = absOf(o.fdDownloadTemp)
+            //checkRpathRemote, 伺服器回報之名稱所組出之遠端路徑於列舉時即以下載入口之同一檢查函數判定, 先於下載任何檔
+            let checkRpathRemote = (rpath) => chkRemoteArg.ftpPath(rpath, 'ftpSyncToLocal', 'name from the server')
+            //整個同步為一次操作, 其內之列舉與下載不再排隊(否則互等)
+            return inTurn(() => ftpSyncToLocal(fdRemote, fd, cbProcess, { ...o, fdDownloadTemp, ftpLs: syncLs('ftpSyncToLocal'), ftpDownload: downloadNow, checkRpathRemote }))
         },
         syncToRemote: async (fdLocal, fdRemote, cbProcess, opt = {}) => {
             fdRemote = chkRemoteArg.ftpPathDirsReq(fdRemote, 'ftpSyncToRemote', 'fdRemote') //必填(漏給時不得使本機檔全部上傳至遠端目前資料夾)
             //checkRpathLocal, 由本機檔名組出之遠端路徑於列舉遠端前一併檢查
             let checkRpathLocal = (rpath) => chkRemoteArg.ftpRpathLocal(rpath, 'ftpSyncToRemote')
-            return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...downloadViaTemp.syncOptOf(opt), ftpLs, ftpUpload, checkRpathLocal }) //同syncToLocal(規則R-OPT-01)
+            let o = downloadViaTemp.syncOptOf(opt) //同syncToLocal(規則R-OPT-01)
+            let fd = absOf(fdLocal)
+            return inTurn(() => ftpSyncToRemote(fd, fdRemote, cbProcess, { ...o, ftpLs: syncLs('ftpSyncToRemote'), ftpUpload: uploadNow, checkRpathLocal }))
         },
         stat: ftpStateTar,
         mkdir: ftpMkdir,

@@ -147,7 +147,7 @@ describe('api-sync-required-path', function() {
                     //伺服器關閉控制連線, 下一個操作重新連線並依序重放成功之cwd; 被拒者若曾被記錄, 重放清單會多出無參數之cwd
                     await resolved(srv.dropControls(), 'drop')
                     assert.strict.deepEqual(await resolved(ftp.isFile('x.txt'), 'isFile'), true)
-                    assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd/i.test(v)), ['cwd dst', 'cwd dst'], '被拒之cwd不得送出, 重放只含成功者')
+                    assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd/i.test(v)), ['cwd dst', 'cwd /dst'], '被拒之cwd不得送出, 重放只含成功者')
                 }
                 else {
                     assert.strict.deepEqual(await resolved(ftp.isFile('x.txt'), 'isFile'), true)

@@ -120,6 +120,20 @@ describe('api-error-code', function() {
                 assert.strict.deepEqual(fs.readdirSync(c.fdSrv).filter((v) => v.startsWith('t.bin')), [])
             })
 
+            it('upload之來源取不到有效大小: 固定訊息, 遠端無殘檔', async function() {
+                let { c, ftp } = await setup('up-size')
+                let fp = `${c.fdLocal}/${SECRET}-up.bin`
+                let real = fs.statSync
+                let size = 0
+                let n = 0
+                mock.method(fs, 'statSync', (p, ...args) => String(p) === fp && ++n > 1 ? { size } : real(p, ...args)) //第1次為檔案種類檢查
+                for (size of [-1, NaN, 1.5]) {
+                    n = 0
+                    assert.strict.deepEqual(await rejected(ftp.upload(fp, 't.bin'), 'upload'), 'ftpUpload: can not get the size of file fpLocal', String(size))
+                }
+                assert.strict.deepEqual(fs.readdirSync(c.fdSrv).filter((v) => v.startsWith('t.bin')), [])
+            })
+
             it('upload之遠端資料夾建不出(既為檔案): 固定訊息與code, 不帶路徑', async function() {
                 let opt = proto === 'FTP' ? { hooks: { CMD: ({ cmd, reply }) => cmd === 'MKD' && (reply(`550 ${SECRET} denied`), true) } } : {}
                 let { c, ftp } = await setup('up-mkdir', opt)

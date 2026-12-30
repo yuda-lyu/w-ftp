@@ -145,7 +145,7 @@ describe('api-ftp-conn', function() {
             assert.strict.deepEqual(await resolved(ftp.upload(`${c.fdLocal}/up.bin`, './up.bin', null, { onTrace: rec.onTrace }), 'upload'), 'ok')
             assert.strict.deepEqual(tree(c.fdSrv), ['sub/', 'sub/in.txt', 'sub/up.bin'], '上傳須寫入工作資料夾')
             assert.strict.deepEqual(rec.evs[0], { type: 'reconnect', ok: true })
-            assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd /i.test(v)), ['cwd sub', 'cwd sub'])
+            assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd /i.test(v)), ['cwd sub', 'cwd /sub'])
 
             await resolved(srv.dropControls(), 'drop2')
             let rec2 = recorder()
@@ -175,7 +175,7 @@ describe('api-ftp-conn', function() {
             assert.ok(fs.existsSync(`${c.fdSrv}/sub/dst/s.txt`) && !fs.existsSync(`${c.fdSrv}/dst`), '同步須寫入工作資料夾')
         })
 
-        it('相對路徑多段cwd: 依序重放', async function() {
+        it('相對路徑多段cwd: 只重放切換後之絕對路徑', async function() {
             let { c, srv, ftp } = await connected('replay-chain')
             fs.mkdirSync(`${c.fdSrv}/a/b`, { recursive: true })
             await ftp.cwd('a')
@@ -184,7 +184,7 @@ describe('api-ftp-conn', function() {
             fs.writeFileSync(`${c.fdLocal}/f.txt`, 'x')
             await resolved(ftp.upload(`${c.fdLocal}/f.txt`, './f.txt'), 'upload')
             assert.strict.deepEqual(tree(c.fdSrv), ['a/', 'a/b/', 'a/b/f.txt'])
-            assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd /i.test(v)), ['cwd a', 'cwd b', 'cwd a', 'cwd b'])
+            assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd /i.test(v)), ['cwd a', 'cwd b', 'cwd /a/b'])
         })
 
         it('重放cwd失敗(資料夾已不存在): reject固定訊息, 不寫到他處; 其後須重新conn', async function() {
@@ -228,7 +228,7 @@ describe('api-ftp-conn', function() {
             assert.strict.deepEqual(await rejected(ftp.ls('.'), 'ls', 15000), 'ftpLs: can not reconnect to the server (ECONNREFUSED)')
             let srv2 = await h.ftpServer({ fdRoot: c.fdSrv, port })
             assert.strict.deepEqual(await resolved(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'down2'), 'ok')
-            assert.strict.deepEqual(srv2.cmds.filter((v) => /^cwd /i.test(v)), ['cwd sub'])
+            assert.strict.deepEqual(srv2.cmds.filter((v) => /^cwd /i.test(v)), ['cwd /sub'])
         })
 
         it('重新連線停滯: 依timeLimit以固定訊息reject並關閉該連線', async function() {
@@ -275,21 +275,21 @@ describe('api-ftp-conn', function() {
             assert.strict.deepEqual(ok, true)
         })
 
-        it('併發操作於斷線後只建立一條新連線', async function() {
+        it('併發操作於斷線後只建立一條新連線(操作依序執行, 由第一個操作重新連線)', async function() {
             let { c, srv, ftp } = await connected('single-flight')
             put(c.fdSrv, 'sub/a.txt', 'abc')
             await ftp.cwd('sub')
             await resolved(srv.dropControls(), 'drop')
-            let rec = recorder()
+            let [rec, rec2] = [recorder(), recorder()]
             let rs = await resolved(Promise.all([
-                ftp.isFile('./a.txt'),
                 ftp.isFile('./a.txt', { onTrace: rec.onTrace }),
+                ftp.isFile('./a.txt', { onTrace: rec2.onTrace }),
                 ftp.ls('.'),
                 ftp.pwd(),
             ]), 'all')
             assert.strict.deepEqual([rs[0], rs[1], rs[2].map((v) => v.name)], [true, true, ['a.txt']])
             assert.strict.deepEqual(srv.nAccept(), 2)
-            assert.strict.deepEqual(rec.evs, [{ type: 'reconnect', ok: true }], '加入同一次嘗試者亦收到事件')
+            assert.strict.deepEqual([rec.evs, rec2.evs], [[{ type: 'reconnect', ok: true }], []], '只有重新連線之操作收到事件')
         })
 
         it('重放cwd停滯: 依timeLimit以固定訊息reject, 其後須重新conn', async function() {
@@ -315,7 +315,7 @@ describe('api-ftp-conn', function() {
             let e = await rejected(ftp.upload(`${c.fdLocal}/f.txt`, './f.txt', null, { onTrace: rec.onTrace }), 'upload', 15000)
             assert.strict.deepEqual(e, `ftpUploadCore timeout[${TL}], can not remove the remote temporary file`)
             assert.ok(rec.evs.some((v) => v.type === 'timeout' && v.stage === 'clean'), '清理階段(含重新連線)逾時而中止')
-            assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd /i.test(v)), ['cwd sub', 'cwd sub'])
+            assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd /i.test(v)), ['cwd sub', 'cwd /sub'])
             assert.strict.deepEqual(await rejected(ftp.ls('.'), 'ls'), notInit)
             assert.strict.deepEqual(tree(c.fdSrv), ['sub/'])
         })
@@ -425,11 +425,10 @@ describe('api-ftp-conn', function() {
             })
         }
 
-        it('下載傳輸中伺服器僅關閉控制連線, 同時列舉: 列舉reject, 下載中之數據連線不被銷毀而完成', async function() {
+        it('下載傳輸中伺服器僅關閉控制連線, 其後另有列舉排隊: 下載中之數據連線不被銷毀而完成, 列舉重新連線後照常', async function() {
             let sgData = signal()
             let go = gate()
-            let n = 0
-            let { c, ftp } = await connected('busy-data', {
+            let { c, srv, ftp } = await connected('busy-data', {
                 client: { timeLimit: 60000 },
                 server: {
                     keepData: true,
@@ -441,16 +440,18 @@ describe('api-ftp-conn', function() {
                             await go.wait()
                             ds.end(data)
                         },
-                        CMD: ({ cmd, destroy }) => cmd === 'STAT' && n++ === 0 && (destroy(), true),
                     },
                 },
             })
             put(c.fdSrv, 'a.txt', 'abc')
             let pd = resolved(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'download')
             await sgData.wait()
-            assert.strict.deepEqual(await rejected(ftp.ls('.'), 'ls'), 'ftpLs: the connection to the server is closed (CLOSED)')
+            let pl = resolved(ftp.ls('.'), 'ls')
+            await resolved(srv.dropControls(), 'drop')
             go.open()
             assert.strict.deepEqual(await pd, 'ok')
+            assert.strict.deepEqual((await pl).map((v) => v.name), ['a.txt'])
+            assert.strict.deepEqual(srv.nAccept(), 2)
             assert.strict.deepEqual(fs.readFileSync(`${c.fdLocal}/a.txt`, 'utf8'), 'abc')
         })
 
@@ -466,7 +467,8 @@ describe('api-ftp-conn', function() {
                 return readdirReal(...args)
             })
             try {
-                assert.strict.deepEqual(await rejected(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'download'), 'ftpDownload: the connection to the server is closed (CLOSED)')
+                let e = await rejected(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'download')
+                assert.strict.deepEqual([e.message, e.code], ['ftpDownload: transfer failed (CLOSED), fpLocal is not changed', 'CLOSED'])
             }
             finally {
                 mock.restoreAll()
@@ -535,7 +537,8 @@ describe('api-ftp-conn', function() {
             })
             put(c.fdSrv, 'a.txt', 'abc')
             fs.writeFileSync(`${c.fdLocal}/a.txt`, 'OLD')
-            assert.strict.deepEqual(await rejected(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'download'), 'ftpDownload: the connection to the server is closed (CLOSED)')
+            let e = await rejected(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'download')
+            assert.strict.deepEqual([e.message, e.code], ['ftpDownload: transfer failed (CLOSED), fpLocal is not changed', 'CLOSED'])
             assert.strict.deepEqual(fs.readFileSync(`${c.fdLocal}/a.txt`, 'utf8'), 'OLD')
             assert.strict.deepEqual(await resolved(ftp.download('./a.txt', `${c.fdLocal}/a.txt`), 'download2'), 'ok')
         })

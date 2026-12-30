@@ -20,7 +20,7 @@ function ftpTreeFolder(fd, ftpLs, opt = {}) {
         return Promise.reject(`ftpTreeFolder: invalid fd: must be a non-empty string`)
     }
 
-    //checkName, 呼叫端給之名稱檢查(不合即拋錯), 必填: 伺服器回報之名稱須經檢查才組成路徑
+    //checkName, 呼叫端給之檢查(name, fd)(不合即拋錯; fd為其所在之遠端資料夾), 必填: 伺服器回報之名稱須經檢查才組成路徑
     let checkName = get(opt, 'checkName')
     if (!isfun(checkName)) {
         return Promise.reject(`opt.checkName is not a function`)
@@ -37,16 +37,18 @@ function ftpTreeFolder(fd, ftpLs, opt = {}) {
         return p
     }
 
+    //rs, 各層共用, 依走訪次序逐項附加
+    let rs = []
+
     //tree
     let tree = async (fd) => {
-        let rs = []
 
         //readdirSync
         let items = await ftpLs(fd)
 
         //checkName, 本次列舉之全部名稱於使用任一名稱(含遞迴列舉)前檢查
         each(items, (item) => {
-            checkName(get(item, 'name'))
+            checkName(get(item, 'name'), fd)
         })
 
         //each
@@ -74,8 +76,7 @@ function ftpTreeFolder(fd, ftpLs, opt = {}) {
                 //tree
                 level += 1
                 if (level <= levelLimit || levelLimit === null) {
-                    let r = await tree(fp)
-                    rs = rs.concat(r)
+                    await tree(fp)
                 }
 
                 level -= 1

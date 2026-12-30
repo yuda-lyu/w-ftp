@@ -13,8 +13,8 @@
 
 ## 下載(`download`、`syncToLocal`;FTP 與 SFTP)
 
-- **現況**:規則 R-DL-01～R-DL-08 與 R-DL-12 皆已實作(見 `sgud/rule/rulebook.md`;需求出處:使用端 Gitea #214、#416):先寫暫存區、傳輸成功且大小相符才移至目標、失敗保留舊檔;`timeLimit` 生效(兩協定含 stat 階段),逾時銷毀本次所用之連線、下一個操作自動重新連線;SFTP 之 `syncToLocal` 轉交 opt;`opt.onTrace` 事件;暫存區崩潰殘留清理;移動遇占用有界重試.預設 `timeLimit` 仍為 60000 毫秒、預設暫存區 `./_wftpDownloadTemp`.
-- **SFTP 之傳輸**(晚於 1.0.120):以 ssh2 並行讀取(`CoreSFTP` 之 `sftpGetFile`,不用 `fastGet`);失敗之 `err.code` 為伺服器之狀態碼(數字)或 Node 之錯誤代碼,傳輸中斷線為固定字串 `ftpDownload: the connection to the server is closed (<code>)`;遠端檔傳輸中變短、或查詢時與開檔後之大小不同者以大小不符拒絕(不等遠端關檔之回應);就緒時通道已結束者該次連線失敗(`CLOSED`);指向檔案之連結可下載;伺服器只結束 SFTP 通道者視為斷線並關閉該連線(各操作皆同).
+- **現況**:規則 R-DL-01～R-DL-14 皆已實作(見 `sgud/rule/rulebook.md`;需求出處:使用端 Gitea #214、#416):先寫暫存區、傳輸成功且大小相符才移至目標、失敗保留舊檔;`timeLimit` 生效(兩協定含 stat 階段),逾時銷毀本次所用之連線、下一個操作自動重新連線;SFTP 之 `syncToLocal` 轉交 opt;`opt.onTrace` 事件;暫存區崩潰殘留清理;移動遇占用有界重試.預設 `timeLimit` 仍為 60000 毫秒、預設暫存區 `./_wftpDownloadTemp`.
+- **SFTP 之傳輸**(晚於 1.0.120):以 ssh2 並行讀取(`CoreSFTP` 之 `sftpGetFile`,不用 `fastGet`);失敗之 `err.code` 為伺服器之狀態碼(數字)或 Node 之錯誤代碼,傳輸中斷線為 `Error`(`ftpDownload: transfer failed (<code>)`,與上傳及 FTP 同句型;晚於 1.0.123);遠端檔傳輸中變短、或查詢時與開檔後之大小不同者以大小不符拒絕(不等遠端關檔之回應);就緒時通道已結束者該次連線失敗(`CLOSED`);指向檔案之連結可下載;伺服器只結束 SFTP 通道者視為斷線並關閉該連線(各操作皆同).
 - **測試**:`test/unit-download-via-temp.test.mjs`(共用流程之單元測試,傳輸以替身、逾時與重試間隔以假時鐘)、`test/api-sftp-download-temp.test.mjs`、`test/api-ftp-download-temp.test.mjs`(真實 `WFtp` 經假伺服器之接線案)、`test/api-sftp-download-code.test.mjs`(SFTP 傳輸之各結束路徑與錯誤代碼);夾具 `test/lib/dlTestKit.mjs`、`fakeSftpServer`(`hooks.READ`、`OPEN`、`FSTAT`、`CLOSE`、`STAT`、`statSize`、`attrs`;各攔截之 `chan` 可只結束 SFTP 通道)、`fakeFtpServer`(`hooks.RETR`).
 - **已知缺口**:跨磁碟之實機驗證須兩磁碟(本機單碟時該案略過);`syncToLocal` 遇第一個失敗即停(語意不改);SFTP 傳輸之自動測試只用假伺服器;真實之 OpenSSH `sftp-server` 於 2026-12-26 以人工腳本實測(0～200,000,000 位元組內容相同、傳輸中斷線、傳輸中變短、中文檔名),其他廠牌之伺服器未實測.
 - **最近一次驗證**:2026-12-26(本機 Windows、wsemi 1.9.127,SFTP 傳輸之改動):受影響之測試檔 31 個逐檔執行,663 通過、0 失敗、2 pending(跨磁碟案、posix 檔名案,皆因本機環境略過);新增之 `api-sftp-download-code` 連跑 20 次無偶發;外審後之改動另經變異 8 項全殺;全套 1,373 通過、0 失敗、2 pending;變異 49 項殺 48、等價 1;下游 w-dwdata-ftp(446 通過)、w-dwdata-tweqmp(190 通過)以本版試跑無紅.其餘見下節〈連線生命週期〉.
@@ -28,7 +28,7 @@
 
 ## 連線生命週期、逾時、重新連線與路徑(FTP 與 SFTP)
 
-- **現況**:規則 R-CN-01～R-CN-06 皆已實作(見 `sgud/rule/rulebook.md`;排程第 708 項,已含於 1.0.84):`conn` 就緒才 resolve 且連線錯誤以固定訊息 reject(不中止行程);所有公開操作之 `timeLimit` 生效且到時銷毀本次所用之連線;FTP 停用 jsftp 隱式重連、重新連線時重放 `cwd`(無法重放即須重新 `conn`);SFTP `cwd`/`pwd` 可用(由本套件保存工作資料夾);`mkdir`、`upload`、`syncToRemote` 之絕對路徑與含 `..`、`.` 起首名稱之路徑寫到正確位置;`conn` 等公開操作接受 `opt.onTrace`(`connect`、`reconnect`、`timeout`).
+- **現況**:規則 R-CN-01～R-CN-06 皆已實作(見 `sgud/rule/rulebook.md`;排程第 708 項,已含於 1.0.84):`conn` 就緒才 resolve 且連線錯誤以固定訊息 reject(不中止行程);所有公開操作之 `timeLimit` 生效且到時銷毀本次所用之連線;FTP 停用 jsftp 隱式重連、重新連線時還原工作資料夾(取得絕對路徑者只切換一次,否則依序重放;無法還原即須重新 `conn`);SFTP `cwd`/`pwd` 可用(由本套件保存工作資料夾);`mkdir`、`upload`、`syncToRemote` 之絕對路徑與含 `..`、`.` 起首名稱之路徑寫到正確位置;`conn` 等公開操作接受 `opt.onTrace`(`connect`、`reconnect`、`timeout`).
 - **測試**:`test/api-ftp-conn.test.mjs`、`test/api-sftp-conn.test.mjs`、`test/api-conn-exit.test.mjs`(子行程:不中止、可退出)、`test/unit-conn-keeper.test.mjs`、`test/unit-sep-tree-folders.test.mjs`;夾具 `test/lib/connTestKit.mjs`、`clientConnFlow.mjs`、`fakeFtpServer`(`home`、`greeting`、`keepData`、`dropControls`、`hooks.GREET/CMD`,CWD/MKD/PWD 比照真實伺服器)、`fakeSftpServer`(`home`、`dropClients`、`hooks.OPENDIR/READDIR/REALPATH/MKDIR/AUTH`).
 - **已知缺口**:含換行或結尾空白之 FTP 路徑受 jsftp 指令串接影響(改版前即如此);FTP `STAT` 列表含 `.`、`..` 之伺服器於同步列舉行為未改;`conn` 重複呼叫時前一條存活之連線不關閉(改版前即如此);(下載之 `cbProcess` 拋錯中止行程之缺口已於排程第 951 項補上保護,見〈必填遠端路徑、SIZE 回覆…〉節);`syncToRemote` 之遠端資料夾須已存在;真實 FTP／SFTP 伺服器未實測.
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫改前與改後之 `src`)結果相同(87 通過、3 失敗,3 案改前即敗,與本庫改動無關).
@@ -141,3 +141,10 @@
   - 上傳中途斷線後為清理暫存檔而重新連線時,指紋不符只反映為上傳錯誤之「暫存檔未清除」後綴與 `reconnect` 之 `ok: false`,下一個操作才回固定訊息(README〈SFTP host key〉).
   - 真實 FTP／SFTP 伺服器未實測(只以假伺服器).
 - **最近一次驗證**:2026-12-24(本機 Windows、wsemi 1.9.125):受影響之測試檔逐檔執行,0 失敗;全套未跑;變異 32 項全殺.
+
+## FTP 操作依序執行、列表核對、無 `MLST` 之伺服器與斷線之錯誤(fp1893,2026-12-30)
+
+- **現況**(晚於 1.0.123):規則 R-CN-08(同一 FTP 實例之操作逐一執行;SFTP 不排隊)、R-LS-02～R-LS-04、R-MLST-02、R-SN-05、R-SN-06、R-DL-13、R-DL-14、R-UL-09、R-LV-03、R-MSG-04 皆已實作,R-CN-04 改為只還原一次;行為改變見 README〈Breaking changes〉之「Versions after 1.0.123」.
+- **測試**:`api-ftp-queue`、`api-ftp-no-mlst`、`api-ftp-listing`、`unit-parse-listing`、`api-transfer-loss`、`api-sftp-folder-kind`、`api-ftp-cwd-replay`、`api-download-fplocal-name`、`unit-sync-scale`、`unit-catch-assign`;夾具新增 `fakeFtpServer` 之 `replyRaw`(逐段送出回覆)與 `fakeSftpServer` 之 `READDIR` 可帶 `longname`、`attrs`、`STAT` 之 `fail(code)` 可指定狀態碼.
+- **已知缺口**:遠端含指向資料夾之連結時,`syncToLocal` 於傳輸途中拒絕(2026-12-30 主控裁定維持,載於 README);`syncToRemote` 之 `fdRemote` 不存在時,多數伺服器上以列舉錯誤拒絕而不建立(R-LS-04);指向檔案之連結每次重新傳輸(README〈Links on the server〉).不支援 `SIZE` 之伺服器,下載與上傳仍拒絕.SFTP 之列舉中逐字相同之檔名重複出現者不合併.真實 FTP 伺服器未實測(只以假伺服器).
+- **最近一次驗證**:2026-12-30,Windows,全套 1,523 通過、0 失敗、2 略過(跨磁碟、僅 POSIX 者依環境略過).

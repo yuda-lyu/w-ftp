@@ -38,22 +38,24 @@ describe('unit-remote-arg-entries', function() {
     //sites, 各src檔之送出站點(連線物件上之方法呼叫、中介函數呼叫、函式庫建立、連線物件之別名與傳出); 未列之檔應為無站點
     let sites = {
         //  alias:<pattern>、pass:guardList、pass:list.call與pass:get之一處為列舉之最終回應判定(guardList): 只包裝jsftp之list、getPasvSocket、execute, 路徑仍為ftpLs入口檢查過者, 不新增送出之指令
+        //  ask為查詢遠端路徑種類之指令(MLST、SIZE、CWD、PWD、MKD), list為列舉: 路徑皆為入口檢查過者或其上層; CWD另含切回原工作資料夾一處, 其值取自PWD之回覆並經pwdOf檢查
         'CoreFTP.mjs': pinned(`
             alias:<pattern>=1 alias:client=1 alias:execute=1 alias:ps=1 alias:s=2 alias:sock=1
-            call:get=1 call:getPutSocket=1 call:ls=1 call:raw=3 call:rename=1
+            call:get=1 call:getPutSocket=1 call:list=1 call:raw=4 call:rename=1
             new:Jsftp=1
-            pass:cmdOn=1 pass:connKeeper.genLink=1 pass:get=3 pass:guardList=1 pass:list.call=1 pass:send=1 pass:sendOn=2 pass:watchClose=2
-            wrap:cmd=11 wrap:cmdOn=1 wrap:putStream=1 wrap:rawOn=5 wrap:reqLink=1 wrap:reqOn=2 wrap:sendOn=2 wrap:statOn=3
+            pass:cmdOn=2 pass:connKeeper.genLink=1 pass:get=4 pass:guardList=1 pass:list.call=1 pass:listRaw=2 pass:send=1 pass:sendOn=3 pass:size=2 pass:watchClose=2
+            wrap:ask=6 wrap:cmd=5 wrap:cmdOn=2 wrap:list=4 wrap:listRaw=2 wrap:lsNow=2 wrap:putStream=1 wrap:rawOn=5 wrap:reqLink=1 wrap:reqOn=2 wrap:sendOn=3 wrap:statOn=2
         `),
         //  SFTP之stat與reqLink各含一處為重新連線後確認工作資料夾(replay): 送出者為ftpCwd成功時伺服器回報之絕對路徑(輸入已於ftpCwd入口檢查), 非使用者原始值
+        //  readdir為自行列舉(sftpList), fmtError只組成錯誤而不送出; hasFolder只以stat查資料夾, 路徑為入口檢查過者之各層資料夾
         //  sftp.open兩處為sftpPutFile(上傳之暫存名)與sftpGetFile(下載, 路徑為ftpDownload入口檢查過者); fstat、read、close與write只帶伺服器所給之檔案代號
         'CoreSFTP.mjs': pinned(`
-            alias:sftp=3
-            call:close=6 call:connect=1 call:delete=1 call:fstat=1 call:list=1 call:mkdir=2 call:open=2 call:posixRename=1
-            call:read=1 call:realPath=3 call:rename=1 call:stat=5 call:write=1
+            alias:sftp=4
+            call:close=6 call:connect=1 call:delete=1 call:fmtError=1 call:fstat=1 call:mkdir=1 call:open=2 call:posixRename=1
+            call:read=1 call:readdir=1 call:realPath=3 call:rename=1 call:stat=5 call:write=1
             new:SFTPClient=1
-            pass:connKeeper.genLink=1 pass:get=3 pass:sftpConnect=1 pass:sftpMkdirp=2 pass:sftpPutFile=1
-            wrap:req=4 wrap:reqLink=3 wrap:sftpGetFile=1 wrap:sftpMkdirp=2 wrap:sftpPutFile=1 wrap:statOn=2 wrap:statRaw=2
+            pass:connKeeper.genLink=1 pass:get=3 pass:hasFolder=2 pass:sftpConnect=1 pass:sftpList=1 pass:sftpMkdirp=2 pass:sftpPutFile=1
+            wrap:req=4 wrap:reqLink=3 wrap:sftpGetFile=1 wrap:sftpList=1 wrap:sftpMkdirp=2 wrap:sftpPutFile=1 wrap:statOn=2 wrap:statRaw=2
         `),
         'connKeeper.mjs': pinned('pass:destroyRaw=1 pass:run=1'),
     }
@@ -128,7 +130,7 @@ describe('unit-remote-arg-entries', function() {
 
         it('掃描器對已知正例有結果(FTP與SFTP之直接送出)', function() {
             assert.ok(scanSinks(read('CoreFTP.mjs'))['call:raw'] >= 1, 'raw must be found')
-            assert.ok(scanSinks(read('CoreSFTP.mjs'))['call:list'] >= 1, 'list must be found')
+            assert.ok(scanSinks(read('CoreSFTP.mjs'))['call:readdir'] >= 1, 'readdir must be found')
         })
 
     })

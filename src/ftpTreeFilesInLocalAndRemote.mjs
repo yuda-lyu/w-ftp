@@ -156,10 +156,16 @@ async function ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, opt = {}) {
         return r
     }
 
+    //checkRpathRemote, 選用(下載方向): 由伺服器回報之名稱組出之遠端路徑於列舉時即交此函數檢查, 其拋錯即整個reject
+    let checkRpathRemote = get(opt, 'checkRpathRemote')
+
     //checkName, 伺服器回報之名稱於組成任何路徑前檢查, 不合即整次reject: 下載方向須能原樣存於本機, 上傳方向須為單一名稱
-    let checkName = (name) => {
+    let checkName = (name, fd) => {
         if (!(toRemote ? chkServerName.isEntry(name) : chkServerName.isSavable(name))) {
             throw toRemote ? chkServerName.msgEntry(op) : chkServerName.msgLocal(op)
+        }
+        if (isfun(checkRpathRemote)) {
+            checkRpathRemote(`${fd}/${name}`)
         }
     }
 

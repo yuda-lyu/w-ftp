@@ -161,7 +161,7 @@ describe('api-ftp-arg-ctl', function() {
                 await resolved(srv.waitControls(0), 'controls=0')
                 let n = srv.cmds.length
                 await resolved(ftp.ls('.'), 'ls')
-                assert.strict.deepEqual(srv.cmds.slice(n).filter((v) => /^(cwd|dele) /i.test(v)), ['cwd sub'])
+                assert.strict.deepEqual(srv.cmds.slice(n).filter((v) => /^(cwd|dele) /i.test(v)), ['cwd /sub'])
                 assert.strict.deepEqual(fs.existsSync(`${c.fdSrv}/victim.txt`), true)
             }
             finally {
@@ -291,9 +291,10 @@ describe('api-ftp-arg-ctl', function() {
             return false
         }
 
-        //syncToLocal之列舉名稱: U+0001於Windows本機不能建立, 列舉時即以名稱檢查之固定訊息reject(R-SN-02); 其他平台由送出端之控制字元檢查擋下;
-        //  U+007F各平台本機皆可建立, 一律由送出端之控制字元檢查擋下. 兩者皆不送出含該名稱之指令
+        //syncToLocal之列舉名稱: U+0001於Windows本機不能建立, 列舉時即以名稱檢查之固定訊息reject(R-SN-02);
+        //  其餘(U+007F各平台本機皆可建立)於列舉時以下載入口之同一檢查判定. 兩者皆不送出含該名稱之指令
         let msgName = 'ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal'
+        let msgCtl = 'ftpSyncToLocal: invalid name from the server: must not contain control characters'
         let ctlNames = [['U+0001', '\x01', process.platform === 'win32'], ['U+007F', '\x7F', false]]
 
         ctlNames.forEach(([label, ch, byName], i) => {
@@ -302,7 +303,7 @@ describe('api-ftp-arg-ctl', function() {
                 let n = srv.cmds.length
                 let r = await settleWithin(ftp.syncToLocal('.', `${c.fdLocal}/out`), 6000)
                 await settleWithin(ftp.pwd(), 4000)
-                assert.deepStrictEqual({ outcome: outcomeOf(r), sent: srv.cmds.slice(n) }, { outcome: byName ? msgName : msg('ftpDownload'), sent: ['stat .', 'pwd'] })
+                assert.deepStrictEqual({ outcome: outcomeOf(r), sent: srv.cmds.slice(n) }, { outcome: byName ? msgName : msgCtl, sent: ['stat .', 'pwd'] })
             })
 
             it(`syncToLocal: 伺服器回報之資料夾名含控制字元(${label}), 列舉該層前reject`, async function() {
@@ -310,7 +311,7 @@ describe('api-ftp-arg-ctl', function() {
                 let n = srv.cmds.length
                 let r = await settleWithin(ftp.syncToLocal('.', `${c.fdLocal}/out`), 6000)
                 await settleWithin(ftp.pwd(), 4000)
-                assert.deepStrictEqual({ outcome: outcomeOf(r), sent: srv.cmds.slice(n) }, { outcome: byName ? msgName : msg('ftpLs', 'fdRemote'), sent: ['stat .', 'pwd'] })
+                assert.deepStrictEqual({ outcome: outcomeOf(r), sent: srv.cmds.slice(n) }, { outcome: byName ? msgName : msgCtl, sent: ['stat .', 'pwd'] })
             })
         })
 
@@ -523,16 +524,16 @@ describe('api-ftp-arg-ctl', function() {
             await resolved(ftp.conn(), 'conn')
             await resolved(ftp.pwd(), 'pwd')
             let n = srv.cmds.length
-            let orig = Jsftp.prototype.ls
+            let orig = Jsftp.prototype.raw
             let r = null
             try {
-                Jsftp.prototype.ls = function(p, cb) {
-                    return orig.call(this, `${p}\r\n${VIC}`, cb)
+                Jsftp.prototype.raw = function(name, p, cb) {
+                    return orig.call(this, name, `${p}\r\n${VIC}`, cb)
                 }
                 r = await settleWithin(ftp.ls('.'), 6000)
             }
             finally {
-                Jsftp.prototype.ls = orig
+                Jsftp.prototype.raw = orig
             }
             await settleWithin(ftp.pwd(), 4000)
             assert.deepStrictEqual({ outcome: outcomeOf(r), sent: srv.cmds.slice(n), victim: fs.existsSync(`${c.fdSrv}/victim.txt`) }, { outcome: msgWire, sent: ['pwd'], victim: true })

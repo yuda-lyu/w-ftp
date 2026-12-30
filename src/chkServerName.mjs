@@ -15,6 +15,10 @@ let msgLocal = (op) => `${op}: invalid name from the server: must be a file or f
 let msgCase = (op) => `${op}: invalid names from the server: must not differ only in letter case`
 
 
+//msgSame, 同一資料夾有兩項同名時之固定訊息
+let msgSame = (op) => `${op}: invalid names from the server: must not be the same within a folder`
+
+
 /**
  * 名稱是否為遠端資料夾內之單一檔名或資料夾名(上傳方向): 非空字串、非'.'與'..'、不含'/'與NUL
  *
@@ -74,13 +78,26 @@ function hasCaseClash(files, platform = process.platform) {
 }
 
 
+/**
+ * 同一資料夾之列舉結果是否有兩項同名: FTP列表之名稱於解析時修剪首尾空白並轉為NFC, 伺服器上不同之兩項可能得到同一名稱, 傳輸即互相覆蓋
+ *
+ * @param {Array} items 輸入同一資料夾之項目陣列, 各含name
+ * @returns {Boolean} 回傳是否有同名者
+ */
+function hasSameName(items) {
+    return new Set(items.map((v) => v.name)).size !== items.length
+}
+
+
 let chkServerName = {
     isEntry,
     isSavable,
     hasCaseClash,
+    hasSameName,
     msgEntry,
     msgLocal,
     msgCase,
+    msgSame,
 }
 
 

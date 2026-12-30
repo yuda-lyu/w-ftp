@@ -9,7 +9,7 @@ import { genBytes, listDir, recorder, gate, signal, assertFile, catchUnhandled }
 
 //SFTP下載之各結束路徑(開檔、取狀態、讀、寫、關檔、斷線、逾時)與其錯誤代碼(真實WFtp經假SFTP伺服器)
 //規格: ①伺服器拒絕者code為SFTP狀態碼(數字), 本機寫入失敗者為Node之錯誤代碼(README〈Errors〉、規則R-MSG-02);
-//  ②傳輸中斷線而尚無代碼者為固定字串`ftpDownload: the connection to the server is closed (<code>)`, 已得代碼後才斷線者保留該代碼, 判定不依賴「ssh2之回呼」與「連線死因通知」之先後(README〈Connection lost〉);
+//  ②傳輸中斷線而尚無代碼者與其他傳輸失敗同形(Error, code為斷線之代碼; 與上傳相同), 已得代碼後才斷線者保留該代碼, 判定不依賴「ssh2之回呼」與「連線死因通知」之先後(README〈Connection lost〉);
 //  ③每條路徑皆結束且恰一次, 目標之舊檔不動, 暫存區不留殘檔, 同一實例其後可再下載; ④大小不符即拒(規則R-DL-01)
 describe('api-sftp-download-code', function() {
 
@@ -28,7 +28,13 @@ describe('api-sftp-download-code', function() {
     let TLS = 1500
 
     let msgCode = (code) => `ftpDownload: transfer failed (${code}), fpLocal is not changed`
-    let msgClosed = (code) => `ftpDownload: the connection to the server is closed (${code})`
+
+    //isLost, 傳輸中斷線之錯誤: 固定訊息之Error, code為斷線之代碼, 原錯誤於errOrigin
+    let isLost = (e, code) => {
+        assert.ok(e instanceof Error, `須為Error(${typeof e}: ${String(e)})`)
+        assert.deepEqual([e.message, e.code, e.errOrigin instanceof Error], [msgCode(code), code, true])
+    }
+
     let msgSize = (n, nRemote) => `ftpDownload: downloaded size[${n}] does not match remote size[${nRemote}], fpLocal is not changed`
 
     let h = null
@@ -450,7 +456,7 @@ describe('api-sftp-download-code', function() {
 
     })
 
-    describe('傳輸中斷線而尚無代碼: 固定字串, 與回呼及死因通知之先後無關', function() {
+    describe('傳輸中斷線而尚無代碼: 固定訊息之Error, 與回呼及死因通知之先後無關', function() {
 
         //ways, 斷線之方式與其先後; 死因通知為本套件之link.markDead, 回呼為ssh2對待回應請求之無代碼錯誤
         let ways = [
@@ -470,13 +476,13 @@ describe('api-sftp-download-code', function() {
                             },
                         },
                     })
-                    await failed(t, msgClosed(way.code), 2)
+                    await failed(t, way.code, 2)
                     await resolved(t.srv.waitClients(1), '中斷之連線須關閉, 不殘留', 5000)
                 })
             }
         }
 
-        it('死因先到而伺服器之狀態碼後到: 為連線已關閉與該死因', async function() {
+        it('死因先到而伺服器之狀態碼後到: 代碼為該死因', async function() {
             let t = null
             t = await setup('inject-dead-first', {
                 hooks: {
@@ -488,7 +494,7 @@ describe('api-sftp-download-code', function() {
                     },
                 },
             })
-            await failed(t, msgClosed('ECONNRESET'), 2)
+            await failed(t, 'ECONNRESET', 2)
         })
 
         it('資料皆已收齊、尚未寫完時通道結束(無待回應之請求可回呼): 不懸置', async function() {
@@ -519,7 +525,7 @@ describe('api-sftp-download-code', function() {
                     chan.eof()
                 })
             })
-            await failed(t, msgClosed('CLOSED'), 2)
+            await failed(t, 'CLOSED', 2)
         })
 
         it('連線以死因TIMEOUT銷毀(同一連線上之他操作逾時時即如此): 代碼為TIMEOUT', async function() {
@@ -533,16 +539,44 @@ describe('api-sftp-download-code', function() {
                     },
                 },
             })
-            await failed(t, msgClosed('TIMEOUT'), 2)
+            await failed(t, 'TIMEOUT', 2)
         })
 
-        it('下載中quit: 為連線已關閉, 其後conn可再下載', async function() {
+        it('建立暫存檔後、開始傳輸前連線已關閉: 立即為傳輸中斷線, 不等timeLimit', async function() {
+            let t = await setup('before-open')
+            let on = t.rec.onTrace
+            t.rec.onTrace = (ev) => {
+                on(ev)
+                if (ev.type === 'temp' && ev.act === 'create') {
+                    t.link().destroy('CLOSED')
+                }
+            }
+            await failed(t, 'CLOSED', 2)
+            assert.deepEqual(t.rec.evs.filter((ev) => ev.type === 'timeout'), [])
+        })
+
+        it('開始傳輸前函式庫已清除SFTP通道而連線尚未得知中斷: 代碼為CLOSED, 舊檔不動', async function() {
+            let t = await setup('no-channel')
+            let on = t.rec.onTrace
+            t.rec.onTrace = (ev) => {
+                on(ev)
+                if (ev.type === 'temp' && ev.act === 'create') {
+                    t.link().client.sftp = undefined //比照函式庫於連線關閉時之處置
+                }
+            }
+            let e = await rejected(t.download(), 'download')
+            assert.deepEqual([e instanceof Error, e.message, e.code], [true, msgCode('CLOSED'), 'CLOSED'])
+            assertFile(t.fp, OLD, '舊檔不動')
+            assert.deepEqual(listDir(t.c.fdTemp), [])
+        })
+
+        it('下載中quit: 為傳輸中斷線, 其後conn可再下載', async function() {
             let sg = signal()
             let t = await setup('quit', { hooks: { READ: () => sg.fire() } })
             let p = rejected(t.download(), 'download')
             await sg.wait()
             await resolved(t.ftp.quit(), 'quit')
-            assert.equal(await p, msgClosed('CLOSED'))
+            isLost(await p, 'CLOSED')
             assertFile(t.fp, OLD, '舊檔不動')
             ended(t, { ok: false, late: false })
             await resolved(t.ftp.conn(), 'conn')
@@ -622,7 +656,7 @@ describe('api-sftp-download-code', function() {
                     },
                 },
             })
-            assert.equal(await rejected(t.download(), 'download'), msgClosed('ECONNRESET'))
+            isLost(await rejected(t.download(), 'download'), 'ECONNRESET')
             await t.rec.wait((v) => v.type === 'temp' && v.act === 'remove')
             assert.equal(t.nReq('CLOSE'), 0)
             respond()
@@ -650,7 +684,7 @@ describe('api-sftp-download-code', function() {
             let p = rejected(t.download(), 'download')
             await sg.wait()
             t.link().markDead('ECONNRESET')
-            assert.equal(await p, msgClosed('ECONNRESET'))
+            isLost(await p, 'ECONNRESET')
             await t.rec.wait((v) => v.type === 'temp' && v.act === 'remove')
             await resolved(links[0].link.client.realPath('.'), 'realPath') //往返一次後, 關檔之請求已送達
             respond()
@@ -677,7 +711,7 @@ describe('api-sftp-download-code', function() {
             let p = rejected(t.download(), 'download')
             await sg.wait()
             t.link().markDead('ECONNRESET')
-            assert.equal(await p, msgClosed('ECONNRESET'))
+            isLost(await p, 'ECONNRESET')
             await t.rec.wait((v) => v.type === 'temp' && v.act === 'remove')
             let n = held.length
             for (let ctx of held) {
@@ -763,10 +797,10 @@ describe('api-sftp-download-code', function() {
         assertFile(`${fd}/big.bin`, bufBig, '再同步之內容')
     })
 
-    it('syncToLocal: 傳輸中斷線為固定字串, 其後可再同步', async function() {
+    it('syncToLocal: 傳輸中斷線與download同形, 其後可再同步', async function() {
         let t = await setup('sync-drop', { hooks: { READ: ({ chan }, st) => st.n++ === 0 && chan.close() } })
         let fd = `${t.c.fd}/sync`
-        assert.equal(await rejected(t.ftp.syncToLocal('.', fd, null, { onTrace: t.rec.onTrace }), 'syncToLocal'), msgClosed('CLOSED'))
+        isLost(await rejected(t.ftp.syncToLocal('.', fd, null, { onTrace: t.rec.onTrace }), 'syncToLocal'), 'CLOSED')
         ended(t, { ok: false, late: false })
         t.st.on = false
         await resolved(t.ftp.syncToLocal('.', fd), 'syncToLocal')

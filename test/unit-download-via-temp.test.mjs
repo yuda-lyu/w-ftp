@@ -456,14 +456,20 @@ describe('unit-download-via-temp', function() {
             let srcDl = fs.readFileSync('./src/downloadViaTemp.mjs', 'utf8')
             assert.strict.ok(/import getOptReader from 'wsemi\/src\/getOptReader\.mjs'/.test(srcDl), 'downloadViaTemp須匯入wsemi getOptReader')
             assert.strict.ok((srcDl.match(/getOptReader\('w-ftp downloadViaTemp', \w+\)/g) || []).length === 1, 'onTrace須經getOptReader讀取(traceOf)')
-            assert.strict.ok((srcDl.match(/getOptReader\('w-ftp download', optCall\)/g) || []).length === 1, 'fdDownloadTemp須經getOptReader讀取(fdTempOfCall, 單次呼叫)')
+            assert.strict.ok((srcDl.match(/getOptReader\('w-ftp download', optCall\)/g) || []).length === 2, 'fdDownloadTemp與單次設定之快照須經getOptReader讀取(fdTempOfCall、optOfCall, 單次呼叫)')
             assert.strict.ok((srcDl.match(/getOptReader\('w-ftp sync', opt\)/g) || []).length === 1, '同步之opt須經getOptReader讀取(syncOptOf)')
             assert.strict.ok(!/resolveFdTemp/.test(srcDl), '不得保留舊之寬鬆解析函數resolveFdTemp(原則14不留相容)')
             //接線: 兩協定之syncToLocal、syncToRemote以syncOptOf取opt之鍵, 不展開opt(各檔數釘住; 行為另由api-sync-opt-read逐站驗證); syncToLocal給操作名稱使fdDownloadTemp嚴格讀取(規則R-OPT-03)
+            //  FTP於排隊前(呼叫當下)取opt之鍵, 輪到時才交給同步函數
+            let useds = {
+                'CoreFTP.mjs': [/\{ \.\.\.o, fdDownloadTemp, ftpLs: syncLs\('ftpSyncToLocal'\), ftpDownload\b/g, /\{ \.\.\.o, ftpLs: syncLs\('ftpSyncToRemote'\), ftpUpload\b/g],
+                'CoreSFTP.mjs': [/\{ \.\.\.downloadViaTemp\.syncOptOf\(opt, 'ftpSyncToLocal'\), ftpLs, ftpDownload\b/g, /\{ \.\.\.downloadViaTemp\.syncOptOf\(opt\), ftpLs, ftpUpload\b/g],
+            }
             for (let f of ['CoreFTP.mjs', 'CoreSFTP.mjs']) {
                 let s = fs.readFileSync(`./src/${f}`, 'utf8')
-                assert.strict.ok((s.match(/\{ \.\.\.downloadViaTemp\.syncOptOf\(opt, 'ftpSyncToLocal'\), ftpLs, ftpDownload\b/g) || []).length === 1, `${f}之syncToLocal須以syncOptOf(opt, 'ftpSyncToLocal')取opt之鍵`)
-                assert.strict.ok((s.match(/\{ \.\.\.downloadViaTemp\.syncOptOf\(opt\), ftpLs, ftpUpload\b/g) || []).length === 1, `${f}之syncToRemote須以syncOptOf(opt)取opt之鍵`)
+                assert.strict.ok((s.match(/downloadViaTemp\.syncOptOf\(opt, 'ftpSyncToLocal'\)/g) || []).length === 1, `${f}之syncToLocal須以syncOptOf(opt, 'ftpSyncToLocal')取opt之鍵`)
+                assert.strict.ok((s.match(/downloadViaTemp\.syncOptOf\(opt\)/g) || []).length === 1, `${f}之syncToRemote須以syncOptOf(opt)取opt之鍵`)
+                assert.strict.deepEqual(useds[f].map((re) => (s.match(re) || []).length), [1, 1], `${f}須把所取之鍵交給同步函數`)
                 assert.strict.ok((s.match(/\.\.\.opt\b/g) || []).length === 0, `${f}不得展開opt`)
             }
         })

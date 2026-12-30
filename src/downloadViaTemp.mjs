@@ -7,6 +7,8 @@ import isestr from 'wsemi/src/isestr.mjs'
 import iseint from 'wsemi/src/iseint.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
 import isPidAlive from 'wsemi/src/isPidAlive.mjs'
+import chkPath from 'wsemi/src/chkPath.mjs'
+import isFileName from 'wsemi/src/isFileName.mjs'
 import pmRetry from 'wsemi/src/pmRetry.mjs'
 import getTrace from 'wsemi/src/getTrace.mjs'
 import getOptReader from 'wsemi/src/getOptReader.mjs'
@@ -141,6 +143,33 @@ function syncOptOf(opt, op = null) {
         fdDownloadTemp,
         onTrace: rd.read('onTrace'),
     }
+}
+
+
+//optOfCall, 於呼叫當下取單次呼叫opt中download與upload所用之鍵, 回傳新物件(其後呼叫端改動opt不影響本次); fdDownloadTemp為已檢測之暫存區絕對路徑(upload不使用, 不給)
+function optOfCall(optCall, fdDownloadTemp) {
+    return { onTrace: getOptReader('w-ftp download', optCall).read('onTrace'), fdDownloadTemp }
+}
+
+
+/**
+ * 檢查download之fpLocal(FTP與SFTP共用): 須為不含NUL之非空字串(wsemi chkPath, 與fs系函數之路徑檢查同一判定); Windows上檔名另須能原樣存檔(wsemi isFileName之win32Strict):
+ * 尾端為點或空白者與保留裝置名建出之檔, 一般程式無法開啟或刪除, 含冒號等禁用字元者傳輸後才失敗
+ *
+ * @param {*} fpLocal 輸入本機檔案路徑
+ * @param {String} [platform=process.platform] 輸入本機平台字串
+ * @returns {String} 回傳固定訊息字串(不含輸入值), 有效為''
+ */
+function chkFpLocal(fpLocal, platform = process.platform) {
+    let msg = chkPath(fpLocal, 'fpLocal')
+    if (msg !== '' || platform !== 'win32') {
+        return msg
+    }
+    let name = path.win32.basename(fpLocal)
+    if (['', '.', '..'].includes(name)) { //必為既有資料夾, 由downloadViaTemp拒絕
+        return ''
+    }
+    return isFileName(name, { platform, win32Strict: true }) ? '' : 'invalid fpLocal: must end with a file name that can be saved on Windows'
 }
 
 
@@ -515,6 +544,9 @@ downloadViaTemp.tempStem = tempStem
 downloadViaTemp.msTimerMax = msTimerMax
 //供兩協定(CoreFTP、CoreSFTP)之同步共用: 同步之單次opt讀取
 downloadViaTemp.syncOptOf = syncOptOf
+//供兩協定之download與upload入口共用: 單次opt之快照、本機目標路徑之檢查
+downloadViaTemp.optOfCall = optOfCall
+downloadViaTemp.chkFpLocal = chkFpLocal
 
 
 export default downloadViaTemp

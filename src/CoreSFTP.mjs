@@ -5,12 +5,11 @@ import size from 'lodash-es/size.js'
 import last from 'lodash-es/last.js'
 import map from 'lodash-es/map.js'
 import genPm from 'wsemi/src/genPm.mjs'
-import cint from 'wsemi/src/cint.mjs'
 import isestr from 'wsemi/src/isestr.mjs'
 import chkPath from 'wsemi/src/chkPath.mjs'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isfun from 'wsemi/src/isfun.mjs'
-import isnum from 'wsemi/src/isnum.mjs'
+import iseint from 'wsemi/src/iseint.mjs'
 import getFileName from 'wsemi/src/getFileName.mjs'
 import fsIsFolder from 'wsemi/src/fsIsFolder.mjs'
 import fsIsFile from 'wsemi/src/fsIsFile.mjs'
@@ -29,6 +28,10 @@ import readConnOpt from './readConnOpt.mjs'
 import hostKey from './hostKey.mjs'
 import callUserCb from './callUserCb.mjs'
 import genOpErr from './genOpErr.mjs'
+
+
+//kpType, 屬性mode之檔案種類位元對應ls之type(同longname之首字元)
+let kpType = new Map([[0o040000, 'd'], [0o100000, '-'], [0o120000, 'l'], [0o060000, 'b'], [0o020000, 'c'], [0o140000, 's'], [0o010000, 'p']])
 
 
 //msgNotFolder, cwd之目標不存在或非資料夾時之固定訊息(V19: 目標須為既有資料夾)
@@ -210,36 +213,84 @@ function CoreSFTP(opt = {}) {
     }
 
 
+    //hasFolder, 遠端路徑是否為既有資料夾(跟隨連結); 不存在為false, 已存在而非資料夾者拋錯(代碼同ssh2-sftp-client之mkdir)
+    async function hasFolder(client, fd) {
+        let st = null
+        try {
+            st = await client.stat(fd)
+        }
+        catch (err) {
+            if (get(err, 'code') === 'ENOENT') {
+                return false
+            }
+            throw err
+        }
+        if (st.isDirectory !== true) {
+            throw Object.assign(new Error('not a folder'), { code: 'ERR_BAD_PATH' })
+        }
+        return true
+    }
+
+
     //sftpMkdirp, 逐層建立資料夾fd(已存在者略過): 相對路徑以伺服器之登入資料夾轉為絕對路徑(空段與'.'段略去)
     //  (ssh2-sftp-client把'.'起首者一律當'./'改寫, 且根目錄為'/'時得'//a/b', 於Windows解析成網路路徑而無限遞迴);
-    //  含'..'者不作字面正規化(伺服器可能經符號連結解析), 且該函式庫之遞迴建立無法處理, 改依序逐層查詢(跟隨連結)與建立
+    //  含'..'者不作字面正規化(伺服器可能經符號連結解析); 不用該函式庫之遞迴建立: 其不處理'..', 且把指向資料夾之連結當成檔案而拒絕;
+    //  由最深一層往上找既有者(上層可能不許查詢), 再往下逐層建立; 建立失敗後再查一次, 已是資料夾(如他方同時建立)即視為成功
     async function sftpMkdirp(client, fd, active = () => true) {
         if (!fd.startsWith('/')) {
             fd = `${await client.realPath('.')}/${fd}`
         }
-        let ss = fd.split('/').filter((v) => v !== '' && v !== '.')
-        if (!active() || ss.length === 0) {
-            return
+        let ps = sepTreeFolders(`${fd}/x`)
+        let i = ps.length
+        while (i > 0 && active() && !await hasFolder(client, ps[i - 1])) {
+            i--
         }
-        if (ss.indexOf('..') < 0) {
-            await client.mkdir(`/${ss.join('/')}`, true)
-            return
-        }
-        for (let p of sepTreeFolders(`/${ss.join('/')}/x`)) {
-            let st = await client.stat(p)
-                .catch((err) => {
-                    if (get(err, 'code') === 'ENOENT') {
-                        return null
-                    }
-                    throw err
-                })
+        for (let p of ps.slice(i)) {
             if (!active()) {
                 return
             }
-            if (st === null) {
+            try {
                 await client.mkdir(p, false)
             }
+            catch (err) {
+                if (!await hasFolder(client, p)) {
+                    throw err
+                }
+            }
         }
+    }
+
+
+    //sftpList, 列舉遠端資料夾, 回傳形狀與錯誤同ssh2-sftp-client之list(其不帶屬性之mode, 故自行列舉);
+    //  種類以屬性之mode判定(longname為顯示用文字, 協定不規範其格式), 未帶種類位元者才看longname首字元
+    function sftpList(client, fd) {
+        return new Promise((resolve, reject) => {
+            let sftp = client.sftp
+            if (!sftp) {
+                reject(Object.assign(new Error('connection closed'), { code: 'CLOSED' }))
+                return
+            }
+            sftp.readdir(fd, (err, items) => {
+                if (err) {
+                    reject(client.fmtError(`${err.message} ${fd}`, 'list', err.code))
+                    return
+                }
+                resolve(map(items, ({ filename, longname, attrs }) => {
+                    let right = (i) => longname.slice(i, i + 3).replace(/-/g, '')
+                    return {
+                        type: kpType.get(attrs.mode & 0o170000) || longname.slice(0, 1),
+                        name: filename,
+                        size: attrs.size,
+                        modifyTime: attrs.mtime * 1000,
+                        accessTime: attrs.atime * 1000,
+                        rights: { user: right(1), group: right(4), other: right(7) },
+                        owner: attrs.uid,
+                        group: attrs.gid,
+                        longname,
+                    }
+                }))
+            })
+        })
     }
 
 
@@ -253,7 +304,7 @@ function CoreSFTP(opt = {}) {
         let link = await keeper.acquire('ftpLs', trace)
 
         //list
-        let res = await req(link, (client) => client.list(rp(fdRemote)), 'ftpLs', 'ls', trace)
+        let res = await req(link, (client) => sftpList(client, rp(fdRemote)), 'ftpLs', 'ls', trace)
 
         //add
         res = map(res, (v) => {
@@ -650,14 +701,15 @@ function CoreSFTP(opt = {}) {
     //sftpGetFile, 以ssh2之open、fstat、read、close並行讀取遠端檔寫入本機檔(取代fastGet: ssh2-sftp-client之fastGet把錯誤代碼一律改為ERR_GENERIC_CLIENT;
     //  ssh2之fastGet於遠端檔傳輸中變短時重讀檔尾不止, 且待兩端檔案關閉後才回報錯誤, 其間斷線即失去原代碼或不回呼):
     //  依位移順序寫入, 已要求而未寫入本機之塊至多nParallel個; 讀到檔尾而未足大小者提早結束; 以開檔後之大小resolve, 由大小核對判定; 結束恰一次, 且待本機檔關閉後才回報;
-    //  錯誤有代碼者(SFTP狀態碼、Node之錯誤代碼)原樣交出, 其後才斷線者不改變; 無代碼而連線已中斷者為固定訊息
+    //  錯誤有代碼者(SFTP狀態碼、Node之錯誤代碼)原樣交出, 其後才斷線者不改變; 無代碼而連線已中斷者以連線之死因代碼交出(與上傳同形)
     function sftpGetFile(link, fpRemote, fpLocal, sizeStat, onReceived) {
         let nParallel = 64
         let nChunk = 32768
         return new Promise((resolve, reject) => {
+            let lost = () => Object.assign(new Error('connection closed during transfer'), { code: link.code || 'CLOSED' })
             let sftp = link.client.sftp
             if (!sftp) { //連線已關閉者由函式庫或本套件清為undefined
-                reject(connKeeper.msgClosed('ftpDownload', link.code || 'CLOSED'))
+                reject(lost())
                 return
             }
             let handle = null
@@ -690,9 +742,9 @@ function CoreSFTP(opt = {}) {
             }
 
             //off, 連線死亡時結束(其後ssh2可能永不回呼)
-            let off = link.onDead(() => finish(connKeeper.msgClosed('ftpDownload', link.code)))
+            let off = link.onDead(() => finish(lost()))
 
-            //fail, ssh2回報之錯誤; 無代碼者多為斷線所致, 延後一輪使死因通知(同一輪內必到)先以固定訊息結束
+            //fail, ssh2回報之錯誤; 無代碼者多為斷線所致, 延後一輪使死因通知(同一輪內必到)先以死因代碼結束
             let fail = (err) => {
                 if (get(err, 'code') !== undefined) {
                     finish(err)
@@ -826,8 +878,8 @@ function CoreSFTP(opt = {}) {
         //check, 先於建立本機資料夾與任何連線操作
         chkRemoteArg.sftp(fpRemote, 'ftpDownload', 'fpRemote')
 
-        //fpLocal, 須為不含NUL之非空字串(wsemi chkPath, 與fs系函數之路徑檢查同一判定), 先於建立本機資料夾與任何連線操作
-        let msg = chkPath(fpLocal, 'fpLocal')
+        //fpLocal, 須為不含NUL之非空字串, 且其檔名可存於本機, 先於建立本機資料夾與任何連線操作
+        let msg = downloadViaTemp.chkFpLocal(fpLocal)
         if (msg !== '') {
             pm.reject(`ftpDownload: ${msg}`)
             return pm
@@ -853,21 +905,9 @@ function CoreSFTP(opt = {}) {
         let fpTarget = rp(fpRemote)
 
         //link, 本次下載固定使用此連線
-        let link = null
-        let errConn = null
-        await keeper.acquire('ftpDownload', downloadViaTemp.traceOf(optCall))
-            .then((v) => {
-                link = v
-            }, (err) => {
-                errConn = err
-            })
-        if (errConn !== null) {
-            pm.reject(errConn)
-            return pm
-        }
+        let link = await keeper.acquire('ftpDownload', downloadViaTemp.traceOf(optCall))
 
         //statOn, 加計時: 伺服器於查詢遠端檔案資訊時停滯, 亦依timeLimit逾時(否則永不結束), 到時銷毀本次所用之連線
-        let errStat = null
         let file = await downloadViaTemp.withTimeLimit({
             run: () => statOn(link, fpTarget, fpRemote, { op: 'ftpDownload', limit: null }),
             timeLimit,
@@ -875,16 +915,7 @@ function CoreSFTP(opt = {}) {
             optCall,
             onTimeout: () => link.destroy('TIMEOUT'),
         })
-            .catch((err) => {
-                errStat = err
-            })
         // console.log('file', file)
-
-        //check
-        if (errStat !== null) {
-            pm.reject(errStat)
-            return pm
-        }
 
         //check, 查詢期間已quit
         if (keeper.current() === null) {
@@ -912,11 +943,11 @@ function CoreSFTP(opt = {}) {
         let fileSize = get(file, 'size', '')
 
         //check
-        if (!isnum(fileSize)) {
+        if (!iseint(fileSize, { min: 0 })) {
             pm.reject(`ftpDownload: can not get the size of file fpRemote`)
             return pm
         }
-        fileSize = cint(fileSize)
+        fileSize = Math.abs(Number(fileSize)) //'-0'為有效整數(iseint), 取絕對值使其為0
         // console.log('fileSize', fileSize)
 
         //downloadViaTemp, 先寫入暫存區, 傳輸成功且大小相符才移至fpLocal, 舊fpLocal於此之前不動; 逾時(timeLimit)自傳輸開始起計
@@ -1007,7 +1038,7 @@ function CoreSFTP(opt = {}) {
                 if (!active()) {
                     return
                 }
-                //目標所在資料夾存在多層時逐層創建(由ssh2-sftp-client處理)
+                //目標所在資料夾存在多層時逐層創建(由sftpMkdirp處理)
                 let i = fpTarget.lastIndexOf('/')
                 let fd = i < 0 ? '' : fpTarget.slice(0, i)
                 if (fd === '' || fd === '.') {
@@ -1161,11 +1192,11 @@ function CoreSFTP(opt = {}) {
         let fileSize = get(stat, 'size', 0)
 
         //check
-        if (!isnum(fileSize)) {
+        if (!iseint(fileSize, { min: 0 })) {
             pm.reject(`ftpUpload: can not get the size of file fpLocal`)
             return pm
         }
-        fileSize = cint(fileSize)
+        fileSize = Number(fileSize)
         // console.log('fileSize', fileSize)
 
         //fpRemote非檔案路徑者不取得連線
@@ -1179,18 +1210,7 @@ function CoreSFTP(opt = {}) {
         let fpTarget = rp(fpRemote)
 
         //link, 本次上傳固定使用此連線(已中斷者於此重新連線)
-        let link = null
-        let errConn = null
-        await keeper.acquire('ftpUpload', downloadViaTemp.traceOf(optCall))
-            .then((v) => {
-                link = v
-            }, (err) => {
-                errConn = err
-            })
-        if (errConn !== null) {
-            pm.reject(errConn)
-            return pm
-        }
+        let link = await keeper.acquire('ftpUpload', downloadViaTemp.traceOf(optCall))
 
         //uploadViaTemp, 先寫入遠端暫存名, 傳輸成功且大小相符才改名為fpRemote, 失敗時刪除暫存、舊fpRemote不動; 各階段以timeLimit計時
         return uploadViaTemp({

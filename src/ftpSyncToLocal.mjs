@@ -1,5 +1,4 @@
 import get from 'lodash-es/get.js'
-import find from 'lodash-es/find.js'
 import iseobj from 'wsemi/src/iseobj.mjs'
 import isbol from 'wsemi/src/isbol.mjs'
 import ispint from 'wsemi/src/ispint.mjs'
@@ -57,11 +56,14 @@ async function ftpSyncToLocal(fdRemote, fdLocal, cbProcess, opt = {}) {
     }
 
     //ftpTreeFilesInLocalAndRemote
-    let r = await ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, { ftpLs: (fd) => ftpLs(fd, optLs), levelLimit })
+    let r = await ftpTreeFilesInLocalAndRemote(fdRemote, fdLocal, { ftpLs: (fd) => ftpLs(fd, optLs), levelLimit, checkRpathRemote: get(opt, 'checkRpathRemote') })
     let fsRemote = r.fsRemote
     let fsLocal = r.fsLocal
     // console.log('fsRemote', fsRemote)
     // console.log('fsLocal', fsLocal)
+
+    //kpLocal, 本機檔案以路徑為鍵
+    let kpLocal = new Map(fsLocal.map((v) => [v.path, v]))
 
     //pmSeries
     let n = 0
@@ -74,7 +76,7 @@ async function ftpSyncToLocal(fdRemote, fdLocal, cbProcess, opt = {}) {
         // console.log('lpath', lpath)
 
         //fileLocal
-        let fileLocal = find(fsLocal, { path: lpath })
+        let fileLocal = kpLocal.get(lpath)
         // console.log('fileLocal', fileLocal)
 
         //fpRemote

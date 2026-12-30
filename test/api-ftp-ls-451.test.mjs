@@ -330,13 +330,12 @@ describe('api-ftp-ls-451', function() {
             assert.strict.deepEqual(fs.readFileSync(`${c.fdLocal}/down/sub/b.txt`, 'utf8'), 'defg')
         })
 
-        it('待伺服器之最終回應才回傳; 期間其他指令之回應不當作列舉之結果', async function() {
-            let [begun, answered, sent, g] = [signal(), gate(), signal(), gate()]
+        it('待伺服器之最終回應才回傳; 期間呼叫之其他操作待列舉結束才送出指令', async function() {
+            let [begun, sent, g] = [signal(), signal(), gate()]
             let { srv, ftp } = await connected('wait-final', {
                 LIST: async (ctx) => {
                     ctx.reply('150 ok')
                     begun.fire()
-                    await answered.wait()
                     await endData(ctx)
                     sent.fire()
                     await g.wait()
@@ -346,32 +345,28 @@ describe('api-ftp-ls-451', function() {
             let p = ftp.ls('.')
             let pe = rejected(p, 'ls')
             await begun.wait()
-            assert.strict.deepEqual((await resolved(ftp.pwd(), 'pwd')).code, 257) //此伺服器於傳輸中即回應其他指令
-            answered.open()
+            let n0 = srv.cmds.length
+            let pp = resolved(ftp.pwd(), 'pwd')
             await sent.wait()
             assert.strict.deepEqual((await settleWithin(p, 200)).settled, false, '最終回應前不得結束')
+            assert.strict.deepEqual(srv.cmds.slice(n0), [], '列舉結束前不得送出下一個操作之指令')
             g.open()
             check451(await pe, 'ls')
+            assert.strict.deepEqual((await pp).code, 257)
             assert.strict.deepEqual(srv.nAccept(), 1)
         })
 
-        it('最終回應451先於數據連線關閉: 其後其他指令之250不取代之', async function() {
-            let [replied, answered] = [signal(), gate()]
+        it('最終回應451先於數據連線關閉: 其後又到之250不取代之', async function() {
             let { ftp } = await connected('keep-final', {
                 LIST: async (ctx) => {
                     ctx.reply('150 ok')
                     await ctx.waitDs()
                     ctx.reply(r451)
-                    replied.fire()
-                    await answered.wait()
+                    ctx.reply('250 late')
                     await endData(ctx, line)
                 }
             })
-            let pe = rejected(ftp.ls('.'), 'ls')
-            await replied.wait()
-            await settleWithin(ftp.isFolder('.'), 8000) //MLST回250; 只供產生回應, 不驗其結果
-            answered.open()
-            check451(await pe, 'ls')
+            check451(await rejected(ftp.ls('.'), 'ls'), 'ls')
         })
 
         it('併發列舉同一路徑(指令文字相同): 各取自己之清單與最終回應', async function() {

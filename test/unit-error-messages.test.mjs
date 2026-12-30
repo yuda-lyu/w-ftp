@@ -22,6 +22,11 @@ describe('unit-error-messages', function() {
         'uploadViaTemp.mjs': ['note', 'sfx', 'sfxNote', 'state'], //固定詞彙: note、state為固定訊息片段, sfxNote由note組成, sfx為sfxResidue或空字串
     }
 
+    //wholes, 各檔另允許之整個樣板(逐字): 只供errOrigin(原錯誤), 不作為對外之message
+    let wholes = {
+        'CoreSFTP.mjs': [['`$', '{err.message} $', '{fd}`'].join('')], //自行列舉時比照ssh2-sftp-client之list組成其原錯誤
+    }
+
     //walk, 深度優先走訪AST, visit(node, inMessage): inMessage表該節點位於reject、throw、new Error之引數內
     let walk = (node, visit, inMessage = false) => {
         if (node === null || typeof node !== 'object') {
@@ -49,8 +54,8 @@ describe('unit-error-messages', function() {
     //isText, 字串字面量且含空白(人讀訊息)
     let isText = (n) => isString(n) && n.value.includes(' ')
 
-    //scan, 回傳違反之描述陣列與掃到之訊息樣板數; extra為該檔另允許之運算式
-    let scan = (code, extra = []) => {
+    //scan, 回傳違反之描述陣列與掃到之訊息樣板數; extra為該檔另允許之運算式, whole為該檔另允許之整個樣板
+    let scan = (code, extra = [], whole = []) => {
         let ast = parse(code, { ecmaVersion: 'latest', sourceType: 'module' })
         let allowed = new Set([...common, ...extra])
         let bad = []
@@ -58,6 +63,9 @@ describe('unit-error-messages', function() {
         walk(ast, (node, inMessage) => {
             if (node.type === 'TemplateLiteral' && (inMessage || node.quasis.some((q) => q.value.raw.includes(' ')))) {
                 n++
+                if (whole.includes(code.slice(node.start, node.end))) {
+                    return
+                }
                 for (let e of node.expressions) {
                     let src = code.slice(e.start, e.end)
                     if (!allowed.has(src)) {
@@ -82,7 +90,7 @@ describe('unit-error-messages', function() {
         let bad = []
         let n = 0
         for (let f of files) {
-            let r = scan(fs.readFileSync(`./src/${f}`, 'utf8'), perFile[f])
+            let r = scan(fs.readFileSync(`./src/${f}`, 'utf8'), perFile[f], wholes[f])
             n += r.n
             bad.push(...r.bad.map((v) => `${f}: ${v}`))
         }

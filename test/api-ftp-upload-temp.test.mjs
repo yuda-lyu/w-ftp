@@ -470,6 +470,18 @@ describe('api-ftp-upload-temp', function() {
         assertUploaded(c, '無MLST')
     })
 
+    it('RNTO不覆蓋而目標之MLST被拒(SIZE有回應): 種類不明, 不搬走目標', async function() {
+        let c = prepareCase(fdBase, 'mlst-denied')
+        let { srv, ftp } = await connect(c, {
+            renameOverwrite: false,
+            hooks: { CMD: ({ cmd, arg, reply }) => cmd === 'MLST' && arg === './t.bin' && (reply('550 Permission denied'), true) },
+        })
+        let e = await rejected(ftp.upload(c.fpLocal, './t.bin'), '種類不明')
+        assert.ok(e instanceof Error && e.message.startsWith('ftpUpload: can not rename the temporary file to fpRemote ('), msgOf(e))
+        assert.strict.deepEqual(srv.cmds.filter((v) => v === 'rnfr ./t.bin'), [], '不搬走')
+        assertOldKept(c, '種類不明')
+    })
+
     it('伺服器不允許改名: reject固定訊息(不回顯伺服器訊息), 暫存已刪, 舊目標不變', async function() {
         let c = prepareCase(fdBase, 'norename')
         let { ftp } = await connect(c, {
@@ -601,11 +613,11 @@ describe('api-ftp-upload-temp', function() {
         assertOldKept(c, '交換停滯')
     })
 
-    it('傳輸中同一實例併發查詢(回550): 不當作本次傳輸之結果, 上傳成功', async function() {
+    it('傳輸中同一實例併發查詢(回550): 待上傳結束才送出, 兩者皆得正確結果', async function() {
         let c = prepareCase(fdBase, 'concurrent-cmd', { size: 5000 })
         let received = signal()
         let release = signal()
-        let { ftp } = await connect(c, {
+        let { srv, ftp } = await connect(c, {
             hooks: {
                 STOR: async ({ fp, reply, waitDs, closeDsrv }) => {
                     reply('150 ok')
@@ -625,9 +637,12 @@ describe('api-ftp-upload-temp', function() {
         })
         let p = ftp.upload(c.fpLocal, './t.bin')
         await received.wait()
-        assert.strict.deepEqual(await ftp.isFile('./nope.bin'), false)
+        let q = ftp.isFile('./nope.bin')
         release.fire()
         assert.strict.deepEqual(await p, 'ok')
+        assert.strict.deepEqual(await q, false)
+        let names = srv.cmds.map((v) => v.split(' ')[0].toLowerCase())
+        assert.ok(srv.cmds.findIndex((v) => v === 'mlst ./nope.bin') > names.lastIndexOf('rnto'), '查詢須於上傳改名之後')
         assertUploaded(c, '併發查詢')
     })
 
@@ -734,7 +749,7 @@ describe('api-ftp-upload-temp', function() {
         assert.strict.deepEqual(await ftp.upload(c.fpLocal, './t.bin'), 'ok')
         assertFile(`${c.fdSrv}/sub/t.bin`, c.fresh, '重連後仍寫入sub')
         assert.strict.deepEqual(fs.existsSync(`${c.fdSrv}/t.bin`), false)
-        assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd /i.test(v)), ['cwd sub', 'cwd sub'], '重新連線時重放cwd')
+        assert.strict.deepEqual(srv.cmds.filter((v) => /^cwd /i.test(v)), ['cwd sub', 'cwd /sub'], '重新連線時重放cwd')
     })
 
     it('傳輸中quit: 立即reject, 不重新連線, 訊息標示暫存未清, 舊目標不變', async function() {

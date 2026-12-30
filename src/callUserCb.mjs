@@ -1,5 +1,5 @@
-import get from 'lodash-es/get.js'
 import isfun from 'wsemi/src/isfun.mjs'
+import isThenable from 'wsemi/src/isThenable.mjs'
 
 
 //本模組為呼叫使用端所給之觀察類回調(進度回調cbProcess)之單一入口(規則R-DL-11): 下載與上傳(兩協定)之傳輸進度、同步之包裝層皆經此
@@ -22,7 +22,7 @@ function callUserCb(fn, arg) {
     }
     try {
         let r = fn(arg)
-        if (isfun(get(r, 'then'))) { //取then於try內(getter可能拋錯); 回傳為null、undefined、一般值者get得undefined
+        if (isThenable(r)) {
             Promise.resolve(r).then(null, () => {})
         }
     }
