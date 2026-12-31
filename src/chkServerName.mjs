@@ -1,6 +1,7 @@
 //本模組為伺服器回報之名稱(列舉結果)組成路徑前之檢查(FTP與SFTP共用, 單一擁有者): 伺服器可回任意字串, 含'..'、分隔字元、磁碟代號、UNC等者組成本機路徑即寫到目標資料夾之外;
 //  ftpTreeFolder對每次列舉之全部名稱呼叫呼叫端給之檢查(使用任一名稱前), ftpTreeFilesInLocalAndRemote組本機路徑時另核對落點(wsemi isPathInside); 拒絕訊息為固定詞彙, 不回顯名稱
 import isFileName from 'wsemi/src/isFileName.mjs'
+import foldFileName from 'wsemi/src/foldFileName.mjs'
 
 
 //msgEntry, 名稱非單一檔名或資料夾名時之固定訊息(上傳方向)
@@ -47,16 +48,10 @@ function isSavable(name, platform = process.platform) {
 }
 
 
-//fold, 逐字元轉小寫(長度不變者)作為不分大小寫之比對鍵: 以NTFS實測(2026-11-28, Windows 11)比對, NTFS視為同一檔者皆得同鍵(轉大寫則漏判'ᾳ'類),
-//  常見字母(含'ı'、'ſ'、'µ'、'ς')不誤併; 少數罕用字元(如U+212A、格魯吉亞大寫)會多併而拒絕(大寫表隨磁碟區而異)
-let fold = (s) => Array.from(s, (c) => {
-    let u = c.toLowerCase()
-    return u.length === c.length ? u : c
-}).join('')
-
-
 /**
  * 本機不分大小寫(win32)時, 是否有兩個不同之遠端路徑落在同一本機路徑(後者會覆蓋前者); 遠端路徑完全相同之重複列舉不算
+ *
+ * 比對鍵為wsemi foldFileName(逐字元轉小寫): NTFS視為同一檔者皆得同鍵, 少數罕用字元會多併而拒絕
  *
  * @param {Array} files 輸入遠端檔案陣列, 各含rpath與lpath
  * @param {String} [platform=process.platform] 輸入本機平台字串
@@ -68,7 +63,7 @@ function hasCaseClash(files, platform = process.platform) {
     }
     let seen = new Map()
     for (let v of files) {
-        let k = fold(v.lpath)
+        let k = foldFileName(v.lpath)
         if (seen.has(k) && seen.get(k) !== v.rpath) {
             return true
         }

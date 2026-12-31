@@ -148,7 +148,7 @@ cbProcess內可呼叫同一實例(回調回傳之Promise不予等待，故不會
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line792">line 792</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line797">line 797</a>
     </li></ul></dd>
     
 
@@ -983,7 +983,7 @@ test_up()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line163">line 163</a>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line169">line 169</a>
     </li></ul></dd>
     
 
@@ -1192,7 +1192,7 @@ test_up()
     
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>連線至FPT伺服器</p>
-<p>連線可用(FTP為收到伺服器歡迎訊息220，SFTP為完成連線並開啟SFTP通道)才resolve，並以WFtp之opt.timeLimit計時；連不上時以固定訊息reject(<code>ftpConn: can not connect to the server (&lt;code&gt;)</code>，逾時為<code>ftpConn timeout[timeLimit]</code>)，不會造成未捕捉例外，<code>為Node錯誤碼、FTP回應碼或'AUTHENTICATION'、'HANDSHAKE_TIMEOUT'、'CLOSED'、'UNKNOWN'。SFTP伺服器之主機金鑰與WFtp之opt.hostFingerprint不符者以<code>host key fingerprint mismatch</code>reject，不送出帳號與密碼。conn尚未完成即呼叫之操作會等待其完成；conn失敗後實例視為未連線(quit仍可呼叫)。
+<p>連線可用(FTP為收到伺服器歡迎訊息220且登入成功，SFTP為完成登入並開啟SFTP通道)才resolve，並以WFtp之opt.timeLimit計時；連不上或登入被拒時以固定訊息reject(<code>ftpConn: can not connect to the server (&lt;code&gt;)</code>，逾時為<code>ftpConn timeout[timeLimit]</code>)，不會造成未捕捉例外，<code>為Node錯誤碼、FTP回應碼(登入被拒者多為530)或'AUTHENTICATION'(SFTP登入被拒)、'HANDSHAKE_TIMEOUT'、'CLOSED'、'UNKNOWN'。SFTP伺服器之主機金鑰與WFtp之opt.hostFingerprint不符者以<code>host key fingerprint mismatch</code>reject，不送出帳號與密碼。conn尚未完成即呼叫之操作會等待其完成；conn失敗後實例視為未連線(quit仍可呼叫)。
 連線建立後之中斷與重新連線見README之Connection behavior。conn會重設以cwd切換之工作資料夾。
 連線後各操作之伺服器回應與傳輸錯誤以Error拒絕：message為固定詞彙<code>&lt;操作名&gt;: &lt;原因&gt; (&lt;code&gt;)</code>(不含路徑與伺服器原文)、code沿用原錯誤、errOrigin為原錯誤(憑證經遮罩)，見README之Errors。
 FTP之帳號與密碼含控制字元(U+0000～U+001F、U+007F)者，於建立任何連線前reject(<code>ftpConn: invalid opt.username: must not contain control characters</code>，密碼為<code>... opt.password ...</code>)，比照其他連線失敗(實例視為未連線，quit仍可呼叫)；結尾帶換行者(如自檔案讀入之密碼)亦拒絕，見README之Path and argument safety。</p></li></ul></dd>
@@ -1779,7 +1779,7 @@ test()
     <dd class="tag-description"><ul class="dummy"><li><p>伺服器變更工作路徑資料夾</p>
 <p>FTP送出CWD指令並回傳伺服器回應，相對路徑者成功後另以PWD取得所在之絕對路徑；重新連線時切回該絕對路徑(PWD不支援或回覆不合者依序重放歷次之cwd)，無法切回時reject(須重新conn)。
 SFTP協定無工作資料夾，由本套件保存：目標存在且為資料夾時resolve其絕對路徑字串，其後各操作之相對路徑以其解析；目標不存在或非資料夾時reject(<code>ftpCwd: invalid fpRemote: must be an existing folder</code>)。重新連線後確認該資料夾仍為資料夾，否則reject(須重新conn，見README之Connection behavior)。conn重設工作資料夾。
-以WFtp之opt.timeLimit計時，到時reject並銷毀本次所用之連線。
+以WFtp之opt.timeLimit計時，到時reject並銷毀本次所用之連線；FTP之CWD與其後之PWD各自計時，任一逾時皆reject(<code>ftpRaw[cwd] timeout[timeLimit]</code>、<code>ftpRaw[pwd] timeout[timeLimit]</code>)，未切換工作資料夾。
 fpRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(<code>ftpCwd: invalid fpRemote: must be a non-empty string</code>，兩協定同一訊息；改前FTP會送出無參數之CWD，SFTP之訊息為<code>ftpCwd: fpRemote is not an effective string</code>)，不送出任何指令，亦不列入重放。
 fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線之前reject(FTP <code>ftpCwd: invalid fpRemote: must not contain control characters</code>，SFTP <code>ftpCwd: invalid fpRemote: must not contain a NUL character</code>)，亦不列入重新連線時之重放；FTP首尾含空白者同樣拒絕(<code>ftpCwd: invalid fpRemote: must not start or end with whitespace characters</code>)。</p></li></ul></dd>
     
@@ -1787,7 +1787,7 @@ fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line587">line 587</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line592">line 592</a>
     </li></ul></dd>
     
 
@@ -2100,6 +2100,7 @@ test()
 <p>fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令、重新連線與建立本機資料夾之前reject(FTP <code>ftpDownload: invalid fpRemote: must not contain control characters</code>，SFTP <code>ftpDownload: invalid fpRemote: must not contain a NUL character</code>)；FTP另拒首尾含空白(String.prototype.trim之定義，jsftp整串修剪指令會使操作落到另一檔)者(<code>ftpDownload: invalid fpRemote: must not start or end with whitespace characters</code>)，見README之Path and argument safety。</p>
 <p>先寫入下載暫存區(opt.fdDownloadTemp)內本次專用之暫存檔(<code>&lt;檔名&gt;.&lt;行程id&gt;.&lt;隨機碼&gt;.part</code>，以排他方式建立，同一暫存區由多個實例共用或遠端檔名相同皆不相撞)，
 傳輸成功結束且本地大小等於遠端大小才移至fpLocal(取代舊檔)；與fpLocal同一磁碟時以改名一步取代，跨磁碟時先複製至fpLocal同資料夾之暫存名(<code>&lt;檔名&gt;.&lt;行程id&gt;.&lt;隨機碼&gt;.part</code>)再於同資料夾內改名；檔名超過150位元組者，暫存名中之檔名基底以碼點截短(使暫存名不超過255位元組)；
+fpLocal與opt於呼叫當時定案：相對路徑以當時之工作目錄解析，其後切換工作目錄或改動opt不影響本次(進度回調仍給傳入之fpLocal)。
 fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: must be a non-empty string</code>，fpLocal同)；fpLocal含NUL者reject(<code>ftpDownload: invalid fpLocal: must not contain a NUL character</code>)；Windows上fpLocal之檔名不能原樣存檔者(尾端為點或空白、保留裝置名〔加副檔名者亦同〕、含&lt; &gt; : &quot; | ? *或控制字元)reject(<code>ftpDownload: invalid fpLocal: must end with a file name that can be saved on Windows</code>)；皆先於建立本機資料夾與任何連線操作；遠端不存在或非檔案者reject(<code>ftpDownload: fpRemote is not a file</code>)；失敗訊息不回顯傳入值。
 遠端大小無法取得(FTP之SIZE指令失敗，或SIZE之回覆不是非負整數)時無從核對是否下載完整，直接reject(<code>ftpDownload: can not get the size of file fpRemote</code>)而不傳輸；fpLocal為既有資料夾時於傳輸前即reject(<code>ftpDownload: fpLocal is a directory, fpLocal is not changed</code>)；改名遇占用(EPERM、EBUSY、EACCES，Windows下常為防毒掃描)時最多嘗試5次(每次失敗後等待200毫秒乘嘗試次數)，用盡仍失敗即刪除暫存檔並reject。
 暫存區內逾24小時未更新、符合上述暫存檔名格式、行程id對應之行程已不存在者(本行程與他行程仍存在者皆不清)，視為崩潰殘留，由本行程於首次使用該暫存區時清除(之後同一行程最多每小時清一次)；不符格式之檔不動。
@@ -2111,7 +2112,7 @@ fpRemote、fpLocal非有效字串者reject(<code>ftpDownload: invalid fpRemote: 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line284">line 284</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line285">line 285</a>
     </li></ul></dd>
     
 
@@ -2546,7 +2547,7 @@ test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line372">line 372</a>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line378">line 378</a>
     </li></ul></dd>
     
 
@@ -4914,13 +4915,14 @@ errOrigin為原錯誤(含路徑與伺服器原文供程式處理; 經wsemi maskD
 <dl class="details">
     
     <dt class="tag-description">Description:</dt>
-    <dd class="tag-description"><ul class="dummy"><li><p>本機不分大小寫(win32)時, 是否有兩個不同之遠端路徑落在同一本機路徑(後者會覆蓋前者); 遠端路徑完全相同之重複列舉不算</p></li></ul></dd>
+    <dd class="tag-description"><ul class="dummy"><li><p>本機不分大小寫(win32)時, 是否有兩個不同之遠端路徑落在同一本機路徑(後者會覆蓋前者); 遠端路徑完全相同之重複列舉不算</p>
+<p>比對鍵為wsemi foldFileName(逐字元轉小寫): NTFS視為同一檔者皆得同鍵, 少數罕用字元會多併而拒絕</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line65">line 65</a>
+        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line60">line 60</a>
     </li></ul></dd>
     
 
@@ -5134,7 +5136,7 @@ errOrigin為原錯誤(含路徑與伺服器原文供程式處理; 經wsemi maskD
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line87">line 87</a>
+        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line82">line 82</a>
     </li></ul></dd>
     
 
@@ -5294,7 +5296,7 @@ isFileName各平台一律拒反斜線, 未給platform時另依執行端平台套
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line31">line 31</a>
+        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line32">line 32</a>
     </li></ul></dd>
     
 
@@ -6089,7 +6091,7 @@ test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line45">line 45</a>
+        <a href="chkServerName.mjs.html">chkServerName.mjs</a>, <a href="chkServerName.mjs.html#line46">line 46</a>
     </li></ul></dd>
     
 
@@ -6779,13 +6781,13 @@ test()
     <dd class="tag-description"><ul class="dummy"><li><p>伺服器創建資料夾</p>
 <p>fpRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(<code>ftpMkdir: invalid fpRemote: must be a non-empty string</code>)，不送出任何指令、不建立任何資料夾(改前回<code>ok</code>而不做事；FTP之數字、陣列轉字串後照做)。
 整個fpRemote(含最後之檔名段)含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線之前reject(FTP <code>ftpMkdir: invalid fpRemote: must not contain control characters</code>，SFTP <code>ftpMkdir: invalid fpRemote: must not contain a NUL character</code>)；FTP另拒首尾含空白者(<code>... must not start or end with whitespace characters</code>)與非最末之任一段結尾含空白者(<code>... must not contain folder names ending with whitespace characters</code>)。
-輸入為檔案路徑：建立其逐層父資料夾(最後一段視為檔名，不建立)；絕對路徑建於該絕對位置，'..'與'.'起首之名稱原樣使用，相對路徑以目前工作資料夾為準；已存在(含指向資料夾之連結)或由他方同時建立者照常使用。各指令以WFtp之opt.timeLimit計時，到時reject(FTP為<code>ftpRaw[&lt;指令&gt;] timeout[timeLimit]</code>，SFTP為<code>ftpMkdir timeout[timeLimit]</code>)並銷毀本次所用之連線。</p></li></ul></dd>
+輸入為檔案路徑：建立其逐層父資料夾(最後一段視為檔名，不建立)；絕對路徑建於該絕對位置，'..'與'.'起首之名稱原樣使用，相對路徑以目前工作資料夾為準；已存在(含指向資料夾之連結)或由他方同時建立者照常使用。只建立父資料夾，故'./x'無事可做：不送出任何指令而resolve'ok'，未連線時reject(FTP仍依序排隊)。要建立資料夾本身者於其後加一段檔名(如'./x/a.txt'建立'./x')。各指令以WFtp之opt.timeLimit計時，到時reject(FTP為<code>ftpRaw[&lt;指令&gt;] timeout[timeLimit]</code>，SFTP為<code>ftpMkdir timeout[timeLimit]</code>)並銷毀本次所用之連線。</p></li></ul></dd>
     
 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line540">line 540</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line545">line 545</a>
     </li></ul></dd>
     
 
@@ -7977,7 +7979,7 @@ test()
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line629">line 629</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line634">line 634</a>
     </li></ul></dd>
     
 
@@ -10560,7 +10562,7 @@ fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line495">line 495</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line500">line 500</a>
     </li></ul></dd>
     
 
@@ -10747,6 +10749,7 @@ test()
 <p>整個同步(列舉與各檔之傳輸)於FTP為一次操作，期間呼叫之其他操作待其結束後才執行。
 各檔依序以download下載(先寫入暫存區，完成才移至本機資料夾)，某檔失敗即reject，其後之檔不再下載，已下載者保留，失敗之檔維持舊檔
 fdRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(<code>ftpSyncToLocal: invalid fdRemote: must be a non-empty string</code>)，先於建立本機資料夾與送出任何指令。要同步遠端目前資料夾請明給'.'。
+fdLocal與opt於呼叫當時定案(同download)。
 fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於建立本機資料夾與送出任何指令之前reject(<code>ftpSyncToLocal: invalid fdRemote: ...</code>)；FTP另拒fdRemote首尾含空白者。
 伺服器回報之名稱(列舉結果)會組成本機路徑，故列舉完全部層(任何檔下載前)即逐一檢查：不是單一檔名或資料夾名(空字串、<code>.</code>、<code>..</code>、含<code>/</code>、反斜線或NUL)，或落點不在fdLocal之內者，整次以固定訊息reject(<code>ftpSyncToLocal: invalid name from the server: must be a file or folder name that can be saved inside fdLocal</code>)，不寫入任何檔(fdLocal本身照舊先建立)；
 Windows另拒含冒號、Windows檔名不允許之字元(&lt; &gt; &quot; | ? * 與控制字元U+0001～U+001F)、尾端為點或空白、保留裝置名(CON、PRN、AUX、NUL、COM0～COM9、LPT0～LPT9等，加副檔名者亦同)之名稱(同上訊息)，以及僅大小寫不同而落在同一本機檔之兩個遠端檔(<code>ftpSyncToLocal: invalid names from the server: must not differ only in letter case</code>)。FTP另拒同一資料夾內解析後同名之兩項(<code>ftpSyncToLocal: invalid names from the server: must not be the same within a folder</code>)。名稱之判定為wsemi之isFileName(win32Strict)，落點之判定為wsemi之isPathInside。levelLimit以下未列舉之層不影響。FTP回報之名稱含控制字元(U+0001～U+001F、U+007F)而不能送回伺服器者，亦於下載任何檔之前整次reject(<code>ftpSyncToLocal: invalid name from the server: must not contain control characters</code>)，見README之Path and argument safety。</p></li></ul></dd>
@@ -10755,7 +10758,7 @@ Windows另拒含冒號、Windows檔名不允許之字元(&lt; &gt; &quot; | ? * 
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line398">line 398</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line401">line 401</a>
     </li></ul></dd>
     
 
@@ -11264,6 +11267,8 @@ test()
 <p>整個同步(列舉與各檔之傳輸)於FTP為一次操作，期間呼叫之其他操作待其結束後才執行。
 各檔依序以upload上傳(先寫入遠端暫存名，完成且大小相符才改名)，某檔失敗即reject，其後之檔不再上傳，已上傳者保留，失敗之檔維持舊檔
 fdRemote為必填：未給(undefined、null)、空字串或非字串(數字、陣列、物件、包裝字串等，兩協定一致，不轉字串)者reject(<code>ftpSyncToRemote: invalid fdRemote: must be a non-empty string</code>)，於送出任何指令之前(改前漏給時，遠端目前資料夾無子資料夾或levelLimit為1，本機檔全部上傳至遠端目前資料夾、覆蓋同名檔且回成功)。要同步至遠端目前資料夾請明給'.'。
+fdRemote可尚不存在：確認其不存在者由上傳逐層建立(本機資料夾內無檔案者不建立)。伺服器拒絕列舉fdRemote而無法確認其不存在(無權限、為檔案、查詢逾時等)者，以列舉之錯誤reject(<code>ftpLs: the server request failed (&lt;code&gt;)</code>等)而不上傳任何檔；fdRemote之子資料夾列舉失敗者同樣reject。FTP以MLST、CWD之回應與上層資料夾之清單確認，SFTP以狀態碼2(no such file)確認。本方法不刪除遠端多出之檔。
+fdLocal與opt於呼叫當時定案(同download)。
 fdRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令之前reject(<code>ftpSyncToRemote: invalid fdRemote: ...</code>)。FTP另於列舉遠端之前檢查由本機檔名組出之全部遠端路徑，任一含控制字元即整個reject(<code>ftpSyncToRemote: invalid fdLocal: must not contain file or folder names with control characters</code>)而不上傳任何檔(levelLimit以下之層不列舉，其名稱不影響)；伺服器回報之資料夾名含之者，列舉該層前reject。
 FTP另拒fdRemote首尾含空白或資料夾段結尾含空白者，及本機檔名組出之路徑任一段結尾含空白者(<code>ftpSyncToRemote: invalid fdLocal: must not contain file or folder names ending with whitespace characters</code>，同樣於列舉遠端前)。伺服器回報之名稱不是單一檔名或資料夾名(空字串、<code>.</code>、<code>..</code>、含<code>/</code>或NUL)者，整次reject(<code>ftpSyncToRemote: invalid name from the server: must be a single file or folder name</code>)而不上傳任何檔；FTP同一資料夾內解析後同名之兩項亦同(<code>ftpSyncToRemote: invalid names from the server: must not be the same within a folder</code>)，見README之Path and argument safety。</p></li></ul></dd>
     
@@ -11271,7 +11276,7 @@ FTP另拒fdRemote首尾含空白或資料夾段結尾含空白者，及本機檔
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line451">line 451</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line456">line 456</a>
     </li></ul></dd>
     
 
@@ -11740,7 +11745,8 @@ test()
     <dt class="tag-description">Description:</dt>
     <dd class="tag-description"><ul class="dummy"><li><p>上傳本機指定檔案至伺服器</p>
 <p>fpRemote含控制字元(FTP：U+0000～U+001F、U+007F；SFTP：僅NUL)者，於送出任何指令與重新連線之前reject(FTP <code>ftpUpload: invalid fpRemote: must not contain control characters</code>，SFTP <code>ftpUpload: invalid fpRemote: must not contain a NUL character</code>)；FTP另拒首尾含空白者(<code>ftpUpload: invalid fpRemote: must not start or end with whitespace characters</code>)與任一資料夾段結尾含空白者(<code>ftpUpload: invalid fpRemote: must not contain folder names ending with whitespace characters</code>)，見README之Path and argument safety。
-fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: must be a non-empty string</code>，fpLocal同)；fpLocal不是檔案者reject(<code>ftpUpload: fpLocal is not a file</code>)；失敗訊息不回顯傳入值。</p>
+fpLocal、fpRemote非有效字串者reject(<code>ftpUpload: invalid fpRemote: must be a non-empty string</code>，fpLocal同)；fpLocal不是檔案者reject(<code>ftpUpload: fpLocal is not a file</code>)；失敗訊息不回顯傳入值。
+fpLocal與opt於呼叫當時定案(同download)；本機檔本身：FTP於輪到此次上傳時才查其是否存在並讀取，故可不待前一個操作完成即上傳其產生之檔(如先download再upload同一檔)；SFTP不排隊，於呼叫當時即須存在。</p>
 <p>先寫入遠端目標同一資料夾之本次專用暫存名(<code>&lt;檔名&gt;.&lt;行程id&gt;.&lt;8碼隨機碼&gt;.part</code>，檔名超過150位元組者基底以碼點截短)，傳輸成功結束且遠端暫存大小等於本機大小(本機大小於傳輸期間亦未改變)才改名為fpRemote；
 傳輸失敗(含連線中斷)、逾時、大小不符、本機檔改變或改名失敗時，刪除遠端暫存並reject，fpRemote之舊檔不動。FTP以串流讀本機檔(不整檔讀入記憶體)，不改變工作目錄；多層資料夾自動建立，已存在(含指向資料夾之連結)或由他方同時建立者照常使用。</p>
 <p>改名：SFTP用posix-rename@openssh.com擴充覆蓋(原子)，伺服器未支援或拒絕時改用一般rename；FTP用RNFR/RNTO。伺服器之rename不覆蓋既有檔時(部分FTP伺服器、無該擴充之SFTP伺服器)，改依序「舊檔改為暫存名(<code>&lt;檔名&gt;.&lt;行程id&gt;.&lt;隨機碼&gt;.old</code>)、暫存改為fpRemote、刪除舊檔暫名」，此時非原子(兩次改名之間fpRemote不存在)，中途失敗會嘗試把舊檔改回。
@@ -11753,7 +11759,7 @@ SFTP之中止會一併中斷同一實例上同時進行之其他操作(如併發
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line343">line 343</a>
+        <a href="WFtp.mjs.html">WFtp.mjs</a>, <a href="WFtp.mjs.html#line345">line 345</a>
     </li></ul></dd>
     
 
@@ -12509,7 +12515,7 @@ look回'file'、'other'(非檔案)、'absent'(確認不存在)或'unknown'(伺�
     
     <dt class="tag-source">Source:</dt>
     <dd class="tag-source"><ul class="dummy"><li>
-        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line322">line 322</a>
+        <a href="downloadViaTemp.mjs.html">downloadViaTemp.mjs</a>, <a href="downloadViaTemp.mjs.html#line328">line 328</a>
     </li></ul></dd>
     
 
@@ -12880,7 +12886,7 @@ look回'file'、'other'(非檔案)、'absent'(確認不存在)或'unknown'(伺�
 <br class="clear">
 
 <footer>
-    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Wed Dec 30 2026 10:51:38 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
+    Documentation generated by <a href="https://github.com/jsdoc3/jsdoc">JSDoc 4.0.5</a> on Fri Jan 01 2027 01:12:48 GMT+0800 (台北標準時間) using the <a href="https://github.com/clenemt/docdash">docdash</a> theme.
 </footer>
 
 <script>prettyPrint();</script>

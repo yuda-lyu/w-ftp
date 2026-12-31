@@ -378,6 +378,10 @@ function CoreSFTP(opt = {}) {
         let sstf = sepTreeFolders(fpRemote)
         // console.log('sstf', sstf)
 
+        //沒有要建立之資料夾者(如'./x')同樣取得連線(未連線即拒絕, 同FTP), 只是不送出任何請求
+        let trace = downloadViaTemp.traceOf(optCall)
+        let link = await keeper.acquire('ftpMkdir', trace)
+
         //若有多層資料夾才mkdir
         if (size(sstf) >= 1) {
 
@@ -385,8 +389,6 @@ function CoreSFTP(opt = {}) {
             let sl = last(sstf)
             // console.log('sl', sl)
 
-            let trace = downloadViaTemp.traceOf(optCall)
-            let link = await keeper.acquire('ftpMkdir', trace)
             await req(link, (client) => sftpMkdirp(client, rp(sl)), 'ftpMkdir', 'mkdir', trace)
 
         }
@@ -892,8 +894,12 @@ function CoreSFTP(opt = {}) {
             return pm
         }
 
+        //fpAbs, optNow, 本機絕對路徑與單次設定於呼叫時固定, 其後行程之工作目錄或呼叫端之opt改變皆不影響本次(規則R-FS-03); fpLocal(使用者傳入值)只供進度回調
+        let fpAbs = path.resolve(fpLocal)
+        let optNow = downloadViaTemp.optOfCall(optCall, tmp.fd)
+
         //fdLocal
-        let fdLocal = path.dirname(fpLocal)
+        let fdLocal = path.dirname(fpAbs)
         // console.log('fdLocal', fdLocal)
 
         //check fdLocal, 建不出者及早以固定訊息失敗(先於任何連線操作, 規則R-FS-02); followLink使指向資料夾之連結(junction下載夾)照舊可用
@@ -905,14 +911,14 @@ function CoreSFTP(opt = {}) {
         let fpTarget = rp(fpRemote)
 
         //link, 本次下載固定使用此連線
-        let link = await keeper.acquire('ftpDownload', downloadViaTemp.traceOf(optCall))
+        let link = await keeper.acquire('ftpDownload', downloadViaTemp.traceOf(optNow))
 
         //statOn, 加計時: 伺服器於查詢遠端檔案資訊時停滯, 亦依timeLimit逾時(否則永不結束), 到時銷毀本次所用之連線
         let file = await downloadViaTemp.withTimeLimit({
             run: () => statOn(link, fpTarget, fpRemote, { op: 'ftpDownload', limit: null }),
             timeLimit,
             stage: 'stat',
-            optCall,
+            optCall: optNow,
             onTimeout: () => link.destroy('TIMEOUT'),
         })
         // console.log('file', file)
@@ -952,11 +958,11 @@ function CoreSFTP(opt = {}) {
 
         //downloadViaTemp, 先寫入暫存區, 傳輸成功且大小相符才移至fpLocal, 舊fpLocal於此之前不動; 逾時(timeLimit)自傳輸開始起計
         return downloadViaTemp({
-            fpLocal,
+            fpLocal: fpAbs,
             fileSize,
             timeLimit,
             fdTempInst: fdDownloadTemp,
-            optCall,
+            optCall: optNow,
             transfer: (fpTemp, ctl) => {
 
                 //逾時時銷毀本次所用之連線以中止傳輸
@@ -992,8 +998,8 @@ function CoreSFTP(opt = {}) {
 
 
     //genUploadAdapter, 上傳流程(uploadViaTemp)之SFTP操作, 固定使用本次上傳開始時之連線; 逾時時銷毀該連線並重新連線
-    //  fpTarget為以工作資料夾解析後之遠端目標, fpRemote為使用者傳入值(供進度回呼)
-    function genUploadAdapter(linkStart, fpLocal, fpRemote, fpTarget, fileSize, cbProcess, emit) {
+    //  fpAbs為本機檔之絕對路徑, fpTarget為以工作資料夾解析後之遠端目標, fpLocal與fpRemote為使用者傳入值(供進度回呼)
+    function genUploadAdapter(linkStart, fpLocal, fpAbs, fpRemote, fpTarget, fileSize, cbProcess, emit) {
         let link = linkStart
         let dead = false
         let cancel = null //取消本次重新連線嘗試
@@ -1055,7 +1061,7 @@ function CoreSFTP(opt = {}) {
             },
             put: (fpTemp, active) => {
                 //sftpPutFile, 寫入遠端暫存名
-                return sftpPutFile(link.client, fpLocal, fpTemp, active, (sent) => {
+                return sftpPutFile(link.client, fpAbs, fpTemp, active, (sent) => {
                     //cbProcess, 逾時後連線已銷毀、寫入不再成功而不再通知; 回調之同步拋錯與rejected promise皆忽略(經callUserCb)
                     if (isfun(cbProcess) && fileSize > 0) {
                         let r = sent / fileSize * 100
@@ -1172,8 +1178,12 @@ function CoreSFTP(opt = {}) {
             return pm
         }
 
+        //fpAbs, optNow, 本機絕對路徑與單次設定於呼叫時固定(同download)
+        let fpAbs = path.resolve(fpLocal)
+        let optNow = downloadViaTemp.optOfCall(optCall)
+
         //check
-        if (!fsIsFile(fpLocal, { followLink: true })) { //指向檔案之連結照跟隨取其內容(與同步之上傳一致, 規則R-LK-01)
+        if (!fsIsFile(fpAbs, { followLink: true })) { //指向檔案之連結照跟隨取其內容(與同步之上傳一致, 規則R-LK-01)
             pm.reject(`ftpUpload: fpLocal is not a file`)
             return pm
         }
@@ -1181,7 +1191,7 @@ function CoreSFTP(opt = {}) {
         //statSync, 種類檢查後來源可能已消失, 原生錯誤之訊息帶本機路徑, 不外傳
         let stat = null
         try {
-            stat = fs.statSync(fpLocal)
+            stat = fs.statSync(fpAbs)
         }
         catch (err) {
             pm.reject(toOpErr(err, 'ftpUpload: can not read fpLocal', ', fpRemote is not changed'))
@@ -1210,18 +1220,49 @@ function CoreSFTP(opt = {}) {
         let fpTarget = rp(fpRemote)
 
         //link, 本次上傳固定使用此連線(已中斷者於此重新連線)
-        let link = await keeper.acquire('ftpUpload', downloadViaTemp.traceOf(optCall))
+        let link = await keeper.acquire('ftpUpload', downloadViaTemp.traceOf(optNow))
 
         //uploadViaTemp, 先寫入遠端暫存名, 傳輸成功且大小相符才改名為fpRemote, 失敗時刪除暫存、舊fpRemote不動; 各階段以timeLimit計時
         return uploadViaTemp({
-            fpLocal,
+            fpLocal: fpAbs,
             fpRemote: fpTarget,
             fileSize,
             timeLimit,
-            optCall,
+            optCall: optNow,
             toOpErr,
-            genAdapter: (emit) => genUploadAdapter(link, fpLocal, fpRemote, fpTarget, fileSize, cbProcess, emit),
+            genAdapter: (emit) => genUploadAdapter(link, fpLocal, fpAbs, fpRemote, fpTarget, fileSize, cbProcess, emit),
         })
+    }
+
+
+    //isMissing, 遠端路徑是否「確認不存在」(規則R-LS-04): 以不跟隨連結之lstat查詢, 只有狀態碼SSH_FX_NO_SUCH_FILE(2)才算(懸空之連結為存在); 查不出者(其他狀態碼、逾時、斷線)為false
+    async function isMissing(fd, trace) {
+        fd = fd.replace(/(.)\/+$/, '$1') //結尾之斜線去除(根目錄除外): POSIX之lstat對以/結尾之路徑跟隨連結, 懸空之連結會成為不存在
+        let run = (client) => new Promise((resolve, reject) => {
+            client.sftp.lstat(rp(fd), (err) => err ? reject(err) : resolve(false))
+        })
+        try {
+            return await req(await keeper.acquire('ftpLs', trace), run, 'ftpLs', 'ls', trace)
+        }
+        catch (err) {
+            return get(err, 'code') === 2
+        }
+    }
+
+
+    //lsTarget, 供syncToRemote列舉遠端資料夾: fdTarget(同步之目標資料夾)可尚不存在而於上傳時建立, 伺服器拒絕列舉而確認其不存在者當成空資料夾; 查不出者與其子資料夾列舉失敗者照舊以列舉之錯誤拒絕
+    function lsTarget(fdTarget) {
+        return async (fd, optLs) => {
+            try {
+                return await ftpLs(fd, optLs)
+            }
+            catch (err) {
+                if (fd === fdTarget && typeof get(err, 'code') === 'number' && await isMissing(fd, downloadViaTemp.traceOf(optLs))) {
+                    return []
+                }
+                throw err
+            }
+        }
     }
 
 
@@ -1235,11 +1276,14 @@ function CoreSFTP(opt = {}) {
         upload: ftpUpload,
         syncToLocal: async (fdRemote, fdLocal, cbProcess, opt = {}) => {
             chkRemoteArg.sftpReq(fdRemote, 'ftpSyncToLocal', 'fdRemote') //必填, 先於建立本機資料夾; 伺服器回報之名稱於列舉時(ftpTreeFolder)與送出指令時(ftpLs、ftpDownload)檢查
-            return ftpSyncToLocal(fdRemote, fdLocal, cbProcess, { ...downloadViaTemp.syncOptOf(opt, 'ftpSyncToLocal'), ftpLs, ftpDownload }) //比照CoreFTP轉交opt(原版未轉交, levelLimit等皆被忽略); opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01); fdDownloadTemp為寫入目標, 給了而無效即拒, 先於建立本機資料夾(規則R-OPT-03)
+            let o = downloadViaTemp.syncOptOf(opt, 'ftpSyncToLocal') //比照CoreFTP轉交opt(原版未轉交, levelLimit等皆被忽略); opt經wsemi getOptReader只取本套件使用之鍵(規則R-OPT-01); fdDownloadTemp為寫入目標, 給了而無效即拒, 先於建立本機資料夾(規則R-OPT-03)
+            let fdDownloadTemp = downloadViaTemp.absOf(o.fdDownloadTemp)
+            return ftpSyncToLocal(fdRemote, downloadViaTemp.absOf(fdLocal), cbProcess, { ...o, fdDownloadTemp, ftpLs, ftpDownload })
         },
         syncToRemote: async (fdLocal, fdRemote, cbProcess, opt = {}) => {
             chkRemoteArg.sftpReq(fdRemote, 'ftpSyncToRemote', 'fdRemote') //必填(漏給時不得使本機檔全部上傳至遠端目前資料夾); 本機檔名不可能含NUL(檔案系統不允許), 無須另檢本機組出之路徑
-            return ftpSyncToRemote(fdLocal, fdRemote, cbProcess, { ...downloadViaTemp.syncOptOf(opt), ftpLs, ftpUpload }) //比照CoreFTP轉交opt(原版未轉交); 同syncToLocal(規則R-OPT-01)
+            let o = downloadViaTemp.syncOptOf(opt) //同syncToLocal(規則R-OPT-01)
+            return ftpSyncToRemote(downloadViaTemp.absOf(fdLocal), fdRemote, cbProcess, { ...o, ftpLs: lsTarget(fdRemote), ftpUpload })
         },
         stat: ftpStateTar,
         mkdir: ftpMkdir,

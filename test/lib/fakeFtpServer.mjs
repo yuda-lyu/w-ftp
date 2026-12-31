@@ -7,7 +7,7 @@ import path from 'path'
  * 啟動測試用之假FTP伺服器，供測試連線、列舉、下載、上傳與停滯情境
  *
  * mode='normal'：實作jsftp所需之最小指令集（FEAT/SYST/USER/PASS/TYPE/STAT/LIST/MLST/SIZE/PASV/RETR/STOR/RNFR/RNTO/DELE/CWD/PWD/MKD/QUIT），以fdRoot為根目錄；STOR於收到指令時即建立(截斷)目標檔並隨數據逐段寫入(比照真實伺服器，中斷時留下部分內容)；控制連線關閉時一併關閉該工作階段之數據連線
- * mode='stall'：僅回應登入，其後所有指令停滯不回應，且收到FIN不回關（allowHalfOpen），重現測站FTP停滯致行程無法退出之情境
+ * mode='stall'：僅回應登入(FEAT、SYST、USER、PASS、TYPE)，其後所有指令停滯不回應，且收到FIN不回關（allowHalfOpen），重現測站FTP停滯致行程無法退出之情境
  * mode='mute'：接受TCP連線後不送220歡迎訊息，亦不回應任何指令，重現連線建立階段停滯
  *
  * 目錄指令比照真實伺服器：CWD之目標不存在或非資料夾回550；MKD不遞迴建立，父資料夾不存在或目標已存在回550；PWD回目前工作目錄
@@ -29,6 +29,7 @@ import path from 'path'
  * @param {Function} [opt.hooks.LIST] 輸入LIST攔截函數(可為async)，收到{ path, text, reply, waitDs, closeDsrv }：text為原版清單內容，其餘同RETR；供模擬傳輸後回451、不回最終回應等情境(客戶端於STAT不受理時才用LIST)
  * @param {Function} [opt.hooks.STOR] 輸入STOR攔截函數(可為async)，收到{ path, fp, reply, waitDs, closeDsrv, store, destroy }：fp為實體路徑，store()依原版接收並寫入，destroy()銷毀控制連線；供模擬停滯、只收部分、426、552等情境
  * @param {Function} [opt.hooks.CMD] 輸入任一指令(登入指令除外)之攔截函數，收到{ cmd, arg, reply, replyRaw, next, destroy, reset }（replyRaw(buf)原樣送出位元組，不補換行；reset以RST重置控制連線）；回傳true代表已接手(不再依原版處理，可延後呼叫next()依原版處理、或不呼叫模擬停滯)
+ * @param {Function} [opt.hooks.LOGIN] 輸入登入指令(USER、PASS)之攔截函數，收到{ n, cmd, reply, grant, next }（n為第幾條控制連線，自1起；grant()使該連線視為已登入；不提供密碼）；回傳true代表已接手，其餘同CMD；供模擬登入被拒、停滯、不需密碼等伺服器
  * @param {Boolean} [opt.renameOverwrite=true] 輸入RNTO於目標已存在時是否覆蓋布林值，false比照拒絕覆蓋之伺服器回553，預設true
  * @param {Function} [opt.hooks.RESOLVE] 輸入客戶端路徑解析函數，收到客戶端路徑字串，回傳字串即以該實體路徑取代原版解析(供模擬回報任意名稱之伺服器仍能供應其內容)，回傳非字串照原版
  * @returns {Promise} 回傳Promise，resolve回傳伺服器物件，內含實際監聽port正整數、指令紀錄陣列cmds、目前控制連線數函數nControl、累計控制連線數函數nAccept、
@@ -159,6 +160,15 @@ let fakeFtpServer = async (opt = {}) => {
         else if (cmd === 'PASS') {
             socket.write('230 logged in\r\n')
         }
+        else if (cmd === 'FEAT') {
+            socket.write('211-Features:\r\n MLST\r\n211 End\r\n')
+        }
+        else if (cmd === 'SYST') {
+            socket.write('215 UNIX Type: L8\r\n')
+        }
+        else if (cmd === 'TYPE') {
+            socket.write('200 ok\r\n')
+        }
     }
 
     //store, STOR之原版處理: 收到指令即建立(截斷)檔案, 隨數據逐段寫入, 數據連線關閉後回226
@@ -193,6 +203,20 @@ let fakeFtpServer = async (opt = {}) => {
         let cmd = line.split(' ')[0].toUpperCase()
         let arg = line.slice(cmd.length + 1)
         cmds.push(cmd === 'PASS' ? 'PASS' : line)
+        if (typeof hooks.LOGIN === 'function' && (cmd === 'USER' || cmd === 'PASS')) {
+            let taken = hooks.LOGIN({
+                n: state.n,
+                cmd,
+                reply: (text) => socket.write(`${text}\r\n`),
+                grant: () => {
+                    state.authed = true
+                },
+                next: () => handleCmdDefault(socket, state, cmd, arg),
+            })
+            if (taken === true) {
+                return
+            }
+        }
         if (typeof hooks.CMD === 'function' && cmd !== 'USER' && cmd !== 'PASS') {
             let taken = hooks.CMD({
                 cmd,
@@ -452,7 +476,7 @@ let fakeFtpServer = async (opt = {}) => {
         sockets.add(socket)
         controls.add(socket)
         socket.on('error', () => {}) //須catch, 避免客戶端斷線時拋出例外造成程序中止
-        let state = { cwd: home, user: '', authed: false, ds: null, dsrv: null, onDs: null, buf: '', rnfr: null }
+        let state = { n: nAccept, cwd: home, user: '', authed: false, ds: null, dsrv: null, onDs: null, buf: '', rnfr: null }
         socket.on('close', () => {
             sockets.delete(socket)
             controls.delete(socket)

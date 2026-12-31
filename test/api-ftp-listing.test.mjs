@@ -243,6 +243,28 @@ describe('api-ftp-listing', function() {
             }
         })
 
+        it('路徑以斜線結尾者與不加者同一結果: 拒絕查詢者為[], 確認不存在者拒絕; 根目錄被拒查者為[]', async function() {
+            for (let [i, [text, exp]] of [
+                ['550 Permission denied', []],
+                ['550 nope: Permission denied', []],
+                ['550 /nope: not found', null],
+            ].entries()) {
+                for (let fd of ['./nope', './nope/', './nope//', '/nope/']) {
+                    let { c, ftp } = await connected(`slash-${i}-${fd.length}`, { [fd]: [] }, { more: (x) => ['MLST', 'CWD'].includes(x.cmd) && /nope/.test(x.arg) && (x.reply(text), true) })
+                    if (exp === null) {
+                        assert.deepEqual(await rejected(ftp.ls(fd), `${text} ${fd}`), msg)
+                        assert.deepEqual(await rejected(ftp.syncToLocal(fd, `${c.fdLocal}/dst`), `sync ${fd}`), msg)
+                    }
+                    else {
+                        assert.deepEqual(await resolved(ftp.ls(fd), `${text} ${fd}`), exp)
+                        assert.deepEqual((await resolved(ftp.syncToLocal(fd, `${c.fdLocal}/dst`), `sync ${fd}`)).num, 0)
+                    }
+                }
+            }
+            let { ftp } = await connected('slash-root', { '/': [] }, { more: (x) => ['MLST', 'CWD'].includes(x.cmd) && x.arg === '/' && (x.reply('550 Permission denied'), true) })
+            assert.deepEqual(await resolved(ftp.ls('/'), 'root'), [])
+        })
+
         it('以檔案路徑列舉而清單為空: 拒絕', async function() {
             let { c, ftp } = await connected('file', { './a.txt': [] })
             put(c.fdSrv, 'a.txt', 'x')

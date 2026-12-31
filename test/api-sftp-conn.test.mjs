@@ -190,7 +190,7 @@ describe('api-sftp-conn', function() {
 
             await resolved(srv.dropClients(), 'drop7')
             put(c.fdLocal, 'tree/s.txt', 'synced')
-            fs.mkdirSync(`${c.fdSrv}/home/u1/sub/dst`) //syncToRemote之遠端資料夾須已存在(原版行為)
+            fs.mkdirSync(`${c.fdSrv}/home/u1/sub/dst`) //遠端資料夾已存在者(不存在者見api-sync-remote-missing)
             await resolved(ftp.syncToRemote(`${c.fdLocal}/tree`, './dst', null), 'syncToRemote')
 
             assert.strict.deepEqual(tree(`${c.fdSrv}/home/u1`), ['sub/', 'sub/dst/', 'sub/dst/s.txt', 'sub/in.txt', 'sub/m1/', 'sub/up.bin'])
@@ -593,7 +593,7 @@ describe('api-sftp-conn', function() {
             assert.strict.deepEqual(fs.readFileSync(`${c.fdLocal}/in.txt`, 'utf8'), 'in-sub')
             await resolved(ftp.mkdir('./m/f'), 'mkdir')
             put(c.fdLocal, 'tree/s.txt', 'synced')
-            fs.mkdirSync(`${c.fdSrv}/home/u1/sub/dst`) //syncToRemote之遠端資料夾須已存在(原版行為)
+            fs.mkdirSync(`${c.fdSrv}/home/u1/sub/dst`) //遠端資料夾已存在者(不存在者見api-sync-remote-missing)
             await resolved(ftp.syncToRemote(`${c.fdLocal}/tree`, 'dst'), 'syncToRemote')
             await resolved(ftp.syncToLocal('dst', `${c.fdLocal}/down`), 'syncToLocal')
             assert.strict.deepEqual(tree(`${c.fdLocal}/down`), ['s.txt'])
@@ -733,6 +733,16 @@ describe('api-sftp-conn', function() {
             await resolved(ftp.mkdir('p/f.txt'), 'exist')
             await resolved(ftp.mkdir('f.txt'), 'single')
             assert.strict.deepEqual(tree(c.fdSrv), ['home/', 'home/u1/', 'home/u1/p/'])
+        })
+
+        it('mkdir沒有要建立之資料夾者: 回ok而不送出任何請求; 未連線者拒絕(同FTP)', async function() {
+            let { srv, ftp } = await connected('mkdir-none', home)
+            let n0 = srv.reqs.length
+            assert.strict.deepEqual([await resolved(ftp.mkdir('./x'), 'mkdir'), await resolved(ftp.mkdir('x'), 'mkdir2')], ['ok', 'ok'])
+            assert.strict.deepEqual(srv.reqs.slice(n0), [])
+            await resolved(ftp.quit(), 'quit')
+            assert.strict.deepEqual(await rejected(ftp.mkdir('./x'), 'quit後'), notInit)
+            assert.strict.deepEqual(await rejected(h.client('SFTP', srv.port, {}).mkdir('./x'), '未conn'), notInit)
         })
 
         it('syncToRemote絕對路徑: 寫入該位置, 再次同步無差異', async function() {

@@ -1,4 +1,5 @@
 import fs from 'fs'
+import path from 'path'
 import assert from 'assert'
 import { Readable, Writable } from 'stream'
 import { mock } from 'node:test'
@@ -104,10 +105,11 @@ describe('api-error-code', function() {
             it('upload之來源於種類檢查後消失: 固定訊息與code, 不帶本機路徑, 遠端無殘檔', async function() {
                 let { c, ftp } = await setup('up-gone')
                 let fp = `${c.fdLocal}/${SECRET}-up.bin`
+                let fpAbs = path.resolve(fp) //本機路徑於呼叫時定案為絕對路徑(規則R-FS-03)
                 let real = fs.statSync
                 let n = 0
                 mock.method(fs, 'statSync', (p, ...args) => {
-                    if (String(p) === fp && ++n > 1) { //第1次為檔案種類檢查, 其後視為來源已消失
+                    if (String(p) === fpAbs && ++n > 1) { //第1次為檔案種類檢查, 其後視為來源已消失
                         let err = new Error(`ENOENT: no such file or directory, stat '${p}'`)
                         err.code = 'ENOENT'
                         throw err
@@ -123,10 +125,11 @@ describe('api-error-code', function() {
             it('upload之來源取不到有效大小: 固定訊息, 遠端無殘檔', async function() {
                 let { c, ftp } = await setup('up-size')
                 let fp = `${c.fdLocal}/${SECRET}-up.bin`
+                let fpAbs = path.resolve(fp)
                 let real = fs.statSync
                 let size = 0
                 let n = 0
-                mock.method(fs, 'statSync', (p, ...args) => String(p) === fp && ++n > 1 ? { size } : real(p, ...args)) //第1次為檔案種類檢查
+                mock.method(fs, 'statSync', (p, ...args) => String(p) === fpAbs && ++n > 1 ? { size } : real(p, ...args)) //第1次為檔案種類檢查
                 for (size of [-1, NaN, 1.5]) {
                     n = 0
                     assert.strict.deepEqual(await rejected(ftp.upload(fp, 't.bin'), 'upload'), 'ftpUpload: can not get the size of file fpLocal', String(size))
@@ -444,10 +447,11 @@ describe('api-error-code', function() {
             let { c, ftp } = await setup('no-channel')
             put(c.fdLocal, 'up.bin', 'upload body')
             let fp = `${c.fdLocal}/up.bin`
+            let fpAbs = path.resolve(fp)
             let realStat = fs.statSync
             let n = 0
             mock.method(fs, 'statSync', (p, ...args) => {
-                if (String(p) === fp && ++n === 2) { //第2次為上傳前之大小讀取, 其後取得連線並寫入
+                if (String(p) === fpAbs && ++n === 2) { //第2次為上傳前之大小讀取, 其後取得連線並寫入
                     links[0].client.sftp = undefined
                 }
                 return realStat(p, ...args)

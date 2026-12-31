@@ -460,10 +460,10 @@ describe('unit-download-via-temp', function() {
             assert.strict.ok((srcDl.match(/getOptReader\('w-ftp sync', opt\)/g) || []).length === 1, '同步之opt須經getOptReader讀取(syncOptOf)')
             assert.strict.ok(!/resolveFdTemp/.test(srcDl), '不得保留舊之寬鬆解析函數resolveFdTemp(原則14不留相容)')
             //接線: 兩協定之syncToLocal、syncToRemote以syncOptOf取opt之鍵, 不展開opt(各檔數釘住; 行為另由api-sync-opt-read逐站驗證); syncToLocal給操作名稱使fdDownloadTemp嚴格讀取(規則R-OPT-03)
-            //  FTP於排隊前(呼叫當下)取opt之鍵, 輪到時才交給同步函數
+            //  兩協定皆於呼叫當下取opt之鍵(FTP於排隊前)
             let useds = {
-                'CoreFTP.mjs': [/\{ \.\.\.o, fdDownloadTemp, ftpLs: syncLs\('ftpSyncToLocal'\), ftpDownload\b/g, /\{ \.\.\.o, ftpLs: syncLs\('ftpSyncToRemote'\), ftpUpload\b/g],
-                'CoreSFTP.mjs': [/\{ \.\.\.downloadViaTemp\.syncOptOf\(opt, 'ftpSyncToLocal'\), ftpLs, ftpDownload\b/g, /\{ \.\.\.downloadViaTemp\.syncOptOf\(opt\), ftpLs, ftpUpload\b/g],
+                'CoreFTP.mjs': [/\{ \.\.\.o, fdDownloadTemp, ftpLs: syncLs\('ftpSyncToLocal'\), ftpDownload\b/g, /\{ \.\.\.o, ftpLs: syncLs\('ftpSyncToRemote', fdRemote\), ftpUpload\b/g],
+                'CoreSFTP.mjs': [/\{ \.\.\.o, fdDownloadTemp, ftpLs, ftpDownload\b/g, /\{ \.\.\.o, ftpLs: lsTarget\(fdRemote\), ftpUpload\b/g],
             }
             for (let f of ['CoreFTP.mjs', 'CoreSFTP.mjs']) {
                 let s = fs.readFileSync(`./src/${f}`, 'utf8')

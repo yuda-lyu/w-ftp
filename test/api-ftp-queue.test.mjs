@@ -484,6 +484,7 @@ describe('api-ftp-queue', function() {
         })
         put(c.fdSrv, 'a.txt', 'abc')
         put(c.fdLocal, 'up.txt', 'OLD')
+        put(c.fdLocal, 'src/s.txt', 'S')
         fs.mkdirSync(`${c.fd}/t1`)
         fs.mkdirSync(`${c.fd}/other`)
         let evs = []
@@ -494,6 +495,7 @@ describe('api-ftp-queue', function() {
         let p1 = ftp.download('./a.txt', `${c.fdLocal}/a.txt`, null, opt)
         let p2 = ftp.upload(`${c.fdLocal}/up.txt`, './up.txt')
         let p3 = ftp.syncToLocal('.', `${c.fdLocal}/sync`)
+        let p4 = ftp.syncToRemote(`${c.fdLocal}/src`, '.')
         opt.fdDownloadTemp = `${c.fd}/t2`
         opt.onTrace = null
         fs.writeFileSync(`${c.fdLocal}/up.txt`, 'NEWER')
@@ -501,17 +503,76 @@ describe('api-ftp-queue', function() {
         try {
             process.chdir(`${c.fd}/other`)
             go.open()
-            await resolved(Promise.all([hold, p1, p2, p3]), 'all')
+            await resolved(Promise.all([hold, p1, p2, p3, p4]), 'all')
         }
         finally {
             process.chdir(cwd0)
         }
         assert.deepEqual(fs.readFileSync(`${fds[0]}/a.txt`, 'utf8'), 'abc')
         assert.deepEqual(fs.readFileSync(`${fds[1]}/up.txt`, 'utf8'), 'NEWER')
+        assert.deepEqual(fs.readFileSync(`${fds[1]}/s.txt`, 'utf8'), 'S')
         assert.deepEqual(tree(`${fds[0]}/sync`), ['a.txt', 'up.txt'])
         assert.deepEqual(tree(`${c.fd}/other`), [])
         assert.ok(evs.includes('move'), '單次onTrace以呼叫時為準')
         assert.deepEqual(fs.existsSync(fds[2]), false, '單次暫存區以呼叫時為準')
+    })
+
+    it('先下載再上傳同一檔而不等候: 本機檔於輪到時才讀, 兩者皆成功', async function() {
+        let { c, ftp } = await connected('chain')
+        put(c.fdSrv, 'a.txt', 'abc')
+        assert.deepEqual(await resolved(Promise.all([
+            ftp.download('./a.txt', `${c.fdLocal}/a.txt`),
+            ftp.upload(`${c.fdLocal}/a.txt`, './b.txt'),
+        ]), 'all'), ['ok', 'ok'])
+        assert.deepEqual(fs.readFileSync(`${c.fdSrv}/b.txt`, 'utf8'), 'abc')
+    })
+
+    it('upload之參數本身不合者於呼叫當下即拒絕; 本機檔不存在或為資料夾者於輪到時才拒絕, 不送出任何指令', async function() {
+        let go = gate()
+        let sg = signal()
+        let { c, srv, ftp } = await connected('upload-check', {
+            server: { hooks: { CMD: ({ cmd, arg, next }) => cmd === 'MLST' && arg === './hold' && (sg.fire(), go.wait().then(next), true) } },
+        })
+        let hold = ftp.stat('./hold')
+        await sg.wait()
+        assert.deepEqual(await rejected(ftp.upload(123, './x.txt'), '非字串'), 'ftpUpload: invalid fpLocal: must be a non-empty string')
+        assert.deepEqual(await rejected(ftp.upload('a\0b', './x.txt'), 'NUL'), 'ftpUpload: invalid fpLocal: must not contain a NUL character')
+        assert.deepEqual(await rejected(ftp.upload(c.fdLocal, './dir/'), '遠端路徑'), 'ftpUpload: fpRemote is not a file path, fpRemote is not changed')
+        let nDone = 0
+        let ps = [`${c.fdLocal}/none.txt`, c.fdLocal].map((v) => rejected(ftp.upload(v, './x.txt'), 'upload').finally(() => {
+            nDone++
+        }))
+        await new Promise((resolve) => setTimeout(resolve, 60)) //否定斷言之觀察窗
+        assert.deepEqual(nDone, 0)
+        go.open()
+        await hold
+        let n0 = srv.cmds.length
+        assert.deepEqual(await Promise.all(ps), Array(2).fill('ftpUpload: fpLocal is not a file'))
+        assert.deepEqual(srv.cmds.slice(n0), [])
+    })
+
+    it('mkdir沒有要建立之資料夾者: 前一操作結束後才完成, 不送出任何指令; 未連線者拒絕', async function() {
+        let go = gate()
+        let sg = signal()
+        let { c, srv, ftp } = await connected('mkdir-none', {
+            server: { hooks: { CMD: ({ cmd, arg, next }) => cmd === 'MLST' && arg === './hold' && (sg.fire(), go.wait().then(next), true) } },
+        })
+        let hold = ftp.stat('./hold')
+        await sg.wait()
+        let done = false
+        let p = ftp.mkdir('./x').finally(() => {
+            done = true
+        })
+        await new Promise((resolve) => setTimeout(resolve, 60)) //否定斷言之觀察窗
+        assert.deepEqual(done, false)
+        go.open()
+        await hold
+        let n0 = srv.cmds.length
+        assert.deepEqual([await resolved(p, 'mkdir'), await resolved(ftp.mkdir('x'), 'mkdir2')], ['ok', 'ok'])
+        assert.deepEqual([srv.cmds.slice(n0), tree(c.fdSrv)], [[], []])
+        await resolved(ftp.quit(), 'quit')
+        assert.deepEqual(await rejected(ftp.mkdir('./x'), 'quit後'), notInit)
+        assert.deepEqual(await rejected(h.client('FTP', srv.port, {}).mkdir('./x'), '未conn'), notInit)
     })
 
     it('SFTP一條連線可同時傳輸多檔, 不排隊: 前一個下載停住時後一個照常完成', async function() {

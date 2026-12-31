@@ -152,6 +152,12 @@ function optOfCall(optCall, fdDownloadTemp) {
 }
 
 
+//absOf, 本機路徑於呼叫當下轉為絕對路徑(其後行程之工作目錄改變不影響本次, 規則R-FS-03); 非字串與空字串原樣交由使用處以既有訊息拒絕(空字串不得轉為目前資料夾)
+function absOf(p) {
+    return isestr(p) ? path.resolve(p) : p
+}
+
+
 /**
  * 檢查download之fpLocal(FTP與SFTP共用): 須為不含NUL之非空字串(wsemi chkPath, 與fs系函數之路徑檢查同一判定); Windows上檔名另須能原樣存檔(wsemi isFileName之win32Strict):
  * 尾端為點或空白者與保留裝置名建出之檔, 一般程式無法開啟或刪除, 含冒號等禁用字元者傳輸後才失敗
@@ -544,7 +550,8 @@ downloadViaTemp.tempStem = tempStem
 downloadViaTemp.msTimerMax = msTimerMax
 //供兩協定(CoreFTP、CoreSFTP)之同步共用: 同步之單次opt讀取
 downloadViaTemp.syncOptOf = syncOptOf
-//供兩協定之download與upload入口共用: 單次opt之快照、本機目標路徑之檢查
+//供兩協定之download、upload與同步入口共用: 本機路徑與單次opt於呼叫當下之快照、本機目標路徑之檢查
+downloadViaTemp.absOf = absOf
 downloadViaTemp.optOfCall = optOfCall
 downloadViaTemp.chkFpLocal = chkFpLocal
 

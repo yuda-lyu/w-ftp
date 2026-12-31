@@ -30,7 +30,7 @@
 
 - **現況**:規則 R-CN-01～R-CN-06 皆已實作(見 `sgud/rule/rulebook.md`;排程第 708 項,已含於 1.0.84):`conn` 就緒才 resolve 且連線錯誤以固定訊息 reject(不中止行程);所有公開操作之 `timeLimit` 生效且到時銷毀本次所用之連線;FTP 停用 jsftp 隱式重連、重新連線時還原工作資料夾(取得絕對路徑者只切換一次,否則依序重放;無法還原即須重新 `conn`);SFTP `cwd`/`pwd` 可用(由本套件保存工作資料夾);`mkdir`、`upload`、`syncToRemote` 之絕對路徑與含 `..`、`.` 起首名稱之路徑寫到正確位置;`conn` 等公開操作接受 `opt.onTrace`(`connect`、`reconnect`、`timeout`).
 - **測試**:`test/api-ftp-conn.test.mjs`、`test/api-sftp-conn.test.mjs`、`test/api-conn-exit.test.mjs`(子行程:不中止、可退出)、`test/unit-conn-keeper.test.mjs`、`test/unit-sep-tree-folders.test.mjs`;夾具 `test/lib/connTestKit.mjs`、`clientConnFlow.mjs`、`fakeFtpServer`(`home`、`greeting`、`keepData`、`dropControls`、`hooks.GREET/CMD`,CWD/MKD/PWD 比照真實伺服器)、`fakeSftpServer`(`home`、`dropClients`、`hooks.OPENDIR/READDIR/REALPATH/MKDIR/AUTH`).
-- **已知缺口**:含換行或結尾空白之 FTP 路徑受 jsftp 指令串接影響(改版前即如此);FTP `STAT` 列表含 `.`、`..` 之伺服器於同步列舉行為未改;`conn` 重複呼叫時前一條存活之連線不關閉(改版前即如此);(下載之 `cbProcess` 拋錯中止行程之缺口已於排程第 951 項補上保護,見〈必填遠端路徑、SIZE 回覆…〉節);`syncToRemote` 之遠端資料夾須已存在;真實 FTP／SFTP 伺服器未實測.
+- **已知缺口**:含換行或結尾空白之 FTP 路徑受 jsftp 指令串接影響(改版前即如此);FTP `STAT` 列表含 `.`、`..` 之伺服器於同步列舉行為未改;`conn` 重複呼叫時前一條存活之連線不關閉(改版前即如此);(下載之 `cbProcess` 拋錯中止行程之缺口已於排程第 951 項補上保護,見〈必填遠端路徑、SIZE 回覆…〉節);真實 FTP／SFTP 伺服器未實測.
 - **下游**:下游自有套件之測試(沙箱複本,指向本庫改前與改後之 `src`)結果相同(87 通過、3 失敗,3 案改前即敗,與本庫改動無關).
 - **最近一次驗證**:2026-11-28(本機 Windows、Node 24.22、wsemi 1.9.83):全套 308 案,307 通過、1 略過(實機跨磁碟案,本機單碟);連線、下載、上傳相關測試檔連跑 8 輪(定稿碼,各 217 通過、1 略過)與先前 12 輪皆無失敗;變異 62 項殺 61;`.jsdoc` 實跑無 ERROR;eslint 0;建置冒煙(輸出至暫存)之 UMD 兩協定 conn、cwd、上傳、下載、連不上皆如預期;已含於 1.0.84.
 
@@ -146,5 +146,13 @@
 
 - **現況**(晚於 1.0.123):規則 R-CN-08(同一 FTP 實例之操作逐一執行;SFTP 不排隊)、R-LS-02～R-LS-04、R-MLST-02、R-SN-05、R-SN-06、R-DL-13、R-DL-14、R-UL-09、R-LV-03、R-MSG-04 皆已實作,R-CN-04 改為只還原一次;行為改變見 README〈Breaking changes〉之「Versions after 1.0.123」.
 - **測試**:`api-ftp-queue`、`api-ftp-no-mlst`、`api-ftp-listing`、`unit-parse-listing`、`api-transfer-loss`、`api-sftp-folder-kind`、`api-ftp-cwd-replay`、`api-download-fplocal-name`、`unit-sync-scale`、`unit-catch-assign`;夾具新增 `fakeFtpServer` 之 `replyRaw`(逐段送出回覆)與 `fakeSftpServer` 之 `READDIR` 可帶 `longname`、`attrs`、`STAT` 之 `fail(code)` 可指定狀態碼.
-- **已知缺口**:遠端含指向資料夾之連結時,`syncToLocal` 於傳輸途中拒絕(2026-12-30 主控裁定維持,載於 README);`syncToRemote` 之 `fdRemote` 不存在時,多數伺服器上以列舉錯誤拒絕而不建立(R-LS-04);指向檔案之連結每次重新傳輸(README〈Links on the server〉).不支援 `SIZE` 之伺服器,下載與上傳仍拒絕.SFTP 之列舉中逐字相同之檔名重複出現者不合併.真實 FTP 伺服器未實測(只以假伺服器).
+- **已知缺口**:遠端含指向資料夾之連結時,`syncToLocal` 於傳輸途中拒絕(2026-12-30 主控裁定維持,載於 README);指向檔案之連結每次重新傳輸(README〈Links on the server〉).不支援 `SIZE` 之伺服器,下載與上傳仍拒絕.SFTP 之列舉中逐字相同之檔名重複出現者不合併.真實 FTP 伺服器未實測(只以假伺服器).
 - **最近一次驗證**:2026-12-30,Windows,全套 1,523 通過、0 失敗、2 略過(跨磁碟、僅 POSIX 者依環境略過).
+
+## `conn` 含登入、`syncToRemote` 建立遠端資料夾、本機路徑以呼叫當時為準(ft2054,2026-12-31)
+
+- **現況**(晚於 1.0.124):R-CN-01(FTP 之 `conn` 於登入成功後才完成)、R-CN-04(`cwd` 之 `PWD` 逾時即拒絕)、R-CN-08⑤(上傳之本機檔輪到時才查;`mkdir` 無事可做者仍排隊並查連線)、R-LS-04(`fdRemote` 確認不存在者由上傳建立)、R-FS-03(9 個收本機路徑之站點皆於呼叫當時定案)皆已實作;行為改變見 README〈Breaking changes〉之「Versions after 1.0.124」.
+- **測試**:新增 `api-conn-login`、`api-sync-remote-missing`、`api-local-path-at-call`(子行程夾具 `test/lib/clientChdir.mjs`);增案於 `api-ftp-queue`、`api-ftp-cwd-replay`.夾具新增 `fakeFtpServer` 之 `hooks.LOGIN`(攔截 USER、PASS)、`fakeSftpServer` 之 `OPENDIR` 可 `fail(code)`、`STAT` 可由 `name` 分辨 `LSTAT`.
+- 兩協定之 `mkdir` 於沒有要建立之資料夾時皆取得連線(回饋 #46);FTP `ls`、`syncToLocal` 之路徑以 `/` 結尾者與不加者同一結果(回饋 #47);大小寫衝突之比對鍵改用 wsemi `foldFileName`(須 1.9.134 以上).
+- **已知缺口**:真實伺服器未實測(只以假伺服器).
+- **最近一次驗證**:2027-01-01 全套 `npm test` 1710 passing、2 pending、0 failing;`eslint`(`src`、`test`)、README 格式、使用端資訊、行尾四項檢查通過.機械變異檢查兩組共 281 項:首輪存活 22 項,16 項由新增或既有案判殺,6 項為等價.各條改回舊寫法 16 項:14 項轉紅,另 2 項(SFTP 兩個同步之本機資料夾)為等價——本機於首次等待之前即列完.

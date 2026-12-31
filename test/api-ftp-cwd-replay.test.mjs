@@ -1,5 +1,6 @@
 import fs from 'fs'
 import assert from 'assert/strict'
+import { recorder, signal } from './lib/dlTestKit.mjs'
 import { prepareDirs, put, harness, rejected, resolved } from './lib/connTestKit.mjs'
 import w from 'wsemi'
 
@@ -23,12 +24,12 @@ describe('api-ftp-cwd-replay', function() {
     })
 
     //connected, onPwd為PWD之攔截函數
-    let connected = async (name, onPwd = () => false) => {
+    let connected = async (name, onPwd = () => false, client = {}) => {
         let c = prepareDirs(fdBase, name)
         put(c.fdSrv, 'a/b/in-b.txt', 'b')
         put(c.fdSrv, 'a/in-a.txt', 'a')
         let srv = await h.ftpServer({ fdRoot: c.fdSrv, hooks: { CMD: (x) => x.cmd === 'PWD' && onPwd(x) } })
-        let ftp = h.client('FTP', srv.port, { timeLimit: 3000, fdDownloadTemp: c.fdTemp })
+        let ftp = h.client('FTP', srv.port, { timeLimit: 3000, fdDownloadTemp: c.fdTemp, ...client })
         await resolved(ftp.conn(), 'conn')
         return { c, srv, ftp }
     }
@@ -96,6 +97,30 @@ describe('api-ftp-cwd-replay', function() {
         assert.deepEqual((await resolved(ftp.cwd('a'), 'a')).code, 250)
         let names = (await resolved(ftp.ls('.'), 'ls')).filter((v) => !v.isFolder).map((v) => v.name)
         assert.deepEqual([names, srv.nAccept()], [['in-a.txt'], 2])
+    })
+
+    it('PWD逾時: cwd以逾時訊息拒絕且不記錄, 下一個操作重新連線後位於先前之資料夾', async function() {
+        let stall = false
+        let { srv, ftp } = await connected('timeout', () => stall, { timeLimit: 500 })
+        await resolved(ftp.cwd('a'), 'a')
+        stall = true
+        let rec = recorder()
+        assert.deepEqual(await rejected(ftp.cwd('b', { onTrace: rec.onTrace }), 'b'), 'ftpRaw[pwd] timeout[500]')
+        assert.deepEqual(rec.evs, [{ type: 'timeout', timeLimit: 500, stage: 'cwd' }])
+        stall = false
+        let n = srv.cmds.length
+        let names = (await resolved(ftp.ls('.'), 'ls')).filter((v) => !v.isFolder).map((v) => v.name)
+        assert.deepEqual([srv.cmds.slice(n).filter((v) => /^cwd /i.test(v)), names, srv.nAccept()], [['cwd /a'], ['in-a.txt'], 2])
+    })
+
+    it('PWD逾時前另行conn: 以連線已更換之訊息拒絕(同CWD回覆前更換者)', async function() {
+        let sg = signal()
+        let n = 0
+        let { ftp } = await connected('timeout-replaced', () => n++ === 0 && (sg.fire(), true), { timeLimit: 500 })
+        let p = rejected(ftp.cwd('a'), 'a')
+        await sg.wait()
+        await resolved(ftp.conn(), 'conn2')
+        assert.deepEqual(await p, 'ftpCwd: the connection to the server is closed (REPLACED)')
     })
 
     it('失敗之cwd不記錄, 亦不送PWD', async function() {

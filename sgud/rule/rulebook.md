@@ -11,7 +11,7 @@
 | `rulebook.md`(本檔) | 總說明、時間欄位與日期處理(R-TM、R-MLST)、失敗訊息不回顯輸入值(R-MSG)、變更紀錄 | 〈時間欄位與日期處理〉、〈失敗訊息不回顯輸入值〉、〈變更紀錄〉 |
 | `rulebook_transfer.md` | 本機端列舉層數(R-LV)、下載(R-DL)、上傳(R-UL)〔2026-12-30 續拆:R-LS 移至 `rulebook_listing.md`〕 | 〈本機端檔案列舉之層數〉、〈下載〉、〈上傳〉 |
 | `rulebook_listing.md` | FTP 列舉之解析與結果(R-LS)、不支援 MLST 之伺服器(R-MLST-02)、列舉結果之同名與不能送回之名稱(R-SN-05、R-SN-06) | 〈列舉之解析、同名與種類〉、〈FTP 列舉之結果〉 |
-| `rulebook_path.md` | 送上伺服器之字串(R-ARG)、伺服器回報之名稱成為路徑(R-SN、R-FS、R-LK) | 〈送上伺服器之字串檢查〉、〈伺服器回報之名稱成為路徑〉 |
+| `rulebook_path.md` | 送上伺服器之字串(R-ARG)、伺服器回報之名稱成為路徑(R-SN、R-LK)、本機路徑(R-FS) | 〈送上伺服器之字串檢查〉、〈伺服器回報之名稱成為路徑〉 |
 | `rulebook_conn.md` | 連線生命週期與逾時(R-CN)、SFTP 函式庫依賴(R-DEP)、單次呼叫 opt 與建構設定之讀取(R-OPT) | 〈連線生命週期、逾時、重新連線與路徑〉、〈SFTP 函式庫之載入與內部行為依賴〉、〈單次呼叫 opt 與建構設定之讀取〉 |
 
 ## 時間欄位與日期處理(FTP 與 SFTP)
@@ -42,6 +42,7 @@
 
 | 日期 | 項 | 內容 | 行為改變 |
 |---|---|---|---|
+| 2026-12-31 | 外部審查所指之缺陷(第二批)、`syncToRemote` 之遠端資料夾不存在(回饋 #44) | 新增 R-FS-03;R-LS-04 增列舉被拒時之確認與判定表;R-CN-01(FTP 之 `conn` 含登入)、R-CN-04(`cwd` 之 `PWD` 逾時)、R-CN-08⑤(上傳之本機檔輪到時才查、`mkdir` 無事可做者仍排隊)、R-UL-07、R-FS-01、R-MLST-02、R-DEP-02 隨之更新.修前紅:新增案對改前 `src` 為 50 案紅,其餘為行為不變之對照;其後補之 9 案(`fdRemote` 以 `/` 結尾、上層清單不列出無權限之資料夾)另對補修前之版本驗,3 案紅 | 有,列 README〈Breaking changes〉之「Versions after 1.0.124」 |
 | 2026-12-30 | 外部審查所指之缺陷 | 新增 R-CN-08、R-DL-13、R-DL-14、R-UL-09、R-LV-03、R-MSG-04 與分冊 `rulebook_listing.md`(R-LS-02～R-LS-04、R-MLST-02、R-SN-05、R-SN-06);R-CN-02、R-CN-04、R-CN-06、R-DEP-02、R-DL-09、R-DL-12、R-ARG-03、R-ARG-06、R-MLST-01、R-MSG-02 隨之更新.修前紅:定稿之 10 支新測試 145 案對改前 `src` 為 107 案紅,其餘為行為不變之對照 | 有,列 README〈Breaking changes〉:FTP 之操作依序執行、下載中斷線改為 `Error`、支援無 MLST 之伺服器、解析不出或同名之列舉改為拒絕等 |
 | 2026-12-26 | SFTP 下載失敗之代碼(issue #416) | 新增 R-DL-12(`sftpGetFile` 取代 `fastGet`);R-CN-03(只結束 SFTP 通道者同斷線並銷毀連線)、R-DL-01、R-DL-03、R-DL-11、R-DEP-02、R-MSG-02 隨之更新.修前紅:定稿之 `api-sftp-download-code` 54 案對改前 `src` 為 38 案紅,其餘 16 案為改前即正確之對照;外審後補 6 案(開檔時變長又縮回、查詢後開檔前變長、關檔不獲回應、遲到之取狀態回應、就緒時通道已結束、傳輸端回報之大小);變異(鏡像單點植入)49 項殺 48,餘 1 項等價(`isfun(cbProcess)`:`callUserCb` 對非函數本就不呼叫) | 有,列 README〈Breaking changes〉:下載失敗之 `err.code` 由 `ERR_GENERIC_CLIENT` 改為狀態碼或 Node 之錯誤代碼;傳輸中斷線改為固定字串;遠端檔變短者立即以大小不符拒絕(改前待逾時);指向檔案之連結可下載;只結束 SFTP 通道者視為斷線 |
 | 2026-12-24 | SFTP 主機金鑰核對、FTP 列舉之 451 | 新增 R-CN-07(`opt.hostFingerprint`、`hostKey` 事件;`src/hostKey.mjs`)與 R-LS-01(`guardList`);R-CN-03、R-DEP-02、R-OPT-02 隨之更新.修前紅:改前之 `CoreFTP` 跑 `api-ftp-ls-451` 20 案中 16 案紅(其後補其他錯誤碼與併發監聽 17 案,只拒 451 之版本 17 案皆紅),改前之 `CoreSFTP` 與 `connKeeper` 跑 `api-sftp-host-key` 9 案全紅,兩者各跑 `unit-conn-opt` 皆 4 案紅;變異(鏡像單點植入)32 項全殺 | 有,列 README〈Breaking changes〉:以錯誤碼結束之列舉改為拒絕(改前回空清單或部分清單,同步當成空資料夾);以數據連線列舉時待最終回應才完成;SFTP 多一個 `hostKey` 事件;`hostFingerprint` 給了而無效或非 SFTP 者建構拋錯.未給 `hostFingerprint` 者連線行為照舊 |

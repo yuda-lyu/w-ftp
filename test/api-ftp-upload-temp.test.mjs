@@ -780,9 +780,10 @@ describe('api-ftp-upload-temp', function() {
     it('fpRemote以/結尾: reject且不送任何遠端指令; 本機檔不存在: 訊息不變', async function() {
         let c = prepareCase(fdBase, 'badpath')
         let { srv, ftp } = await connect(c)
+        let n = srv.cmds.length //連線時之登入指令
         assert.strict.deepEqual(await rejected(ftp.upload(c.fpLocal, './dir/'), '尾斜線'), 'ftpUpload: fpRemote is not a file path, fpRemote is not changed')
         assert.strict.deepEqual(await rejected(ftp.upload(`${c.fpLocal}.none`, './d/t.bin'), '本機不存在'), 'ftpUpload: fpLocal is not a file')
-        assert.strict.deepEqual(srv.cmds, [])
+        assert.strict.deepEqual(srv.cmds.slice(n), [])
     })
 
     it('onTrace回調(未給、非函數、拋錯、回傳rejection)與cbProcess拋錯: 結果相同且無未處理rejection', async function() {

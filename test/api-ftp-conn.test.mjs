@@ -170,7 +170,7 @@ describe('api-ftp-conn', function() {
 
             await resolved(srv.dropControls(), 'drop7')
             put(c.fdLocal, 'tree/s.txt', 'synced')
-            fs.mkdirSync(`${c.fdSrv}/sub/dst`) //syncToRemote之遠端資料夾須已存在(原版行為)
+            fs.mkdirSync(`${c.fdSrv}/sub/dst`) //遠端資料夾已存在者(不存在者見api-sync-remote-missing)
             await resolved(ftp.syncToRemote(`${c.fdLocal}/tree`, './dst', null), 'syncToRemote')
             assert.ok(fs.existsSync(`${c.fdSrv}/sub/dst/s.txt`) && !fs.existsSync(`${c.fdSrv}/dst`), '同步須寫入工作資料夾')
         })

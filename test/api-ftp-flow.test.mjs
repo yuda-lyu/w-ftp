@@ -100,7 +100,7 @@ describe('api-ftp-flow', function() {
         assert.strict.deepEqual(fs.readFileSync(`${fdSrv}/deep/up2.txt`, 'utf8'), 'up2-data')
     })
 
-    it('登入失敗: 密碼錯誤時操作被拒絕', async function() {
+    it('登入失敗: 密碼錯誤時conn即拒絕, 其後之操作視為未連線', async function() {
         let ftpBad = WFtp({
             transportation: 'FTP',
             hostname: '127.0.0.1',
@@ -109,14 +109,10 @@ describe('api-ftp-flow', function() {
             password: 'bad',
             timeLimit: 10000,
         })
-        await ftpBad.conn()
-        let err = await ftpBad.ls('.')
-            .then(() => null)
-            .catch((e) => e)
-        assert.strict.deepEqual(err !== null, true)
-        assert.strict.deepEqual(err.code, 530)
-        await ftpBad.quit()
-            .catch(() => {})
+        let errOf = (p) => p.then(() => null, (e) => e)
+        assert.strict.deepEqual(await errOf(ftpBad.conn()), 'ftpConn: can not connect to the server (530)')
+        assert.strict.deepEqual(await errOf(ftpBad.ls('.')), `FTP has not been initialized. please use 'conn' to construct FTP`)
+        assert.strict.deepEqual(await ftpBad.quit(), 'ok')
     })
 
     it('quit: 正常關閉連線, 之後操作被拒絕', async function() {
